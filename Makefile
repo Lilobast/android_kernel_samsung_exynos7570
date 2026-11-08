@@ -485,6 +485,9 @@ ifeq ($(PROJECT_NAME), j4lte)
 endif
 endif
 
+# Android build does not export PLATFORM_VERSION to the kernel: default to Pie (stock J330FN is Android 9)
+PLATFORM_VERSION ?= 9
+
 ifneq ($(PLATFORM_VERSION), )
 PLATFORM_VERSION_NUMBER=$(shell $(CONFIG_SHELL) $(srctree)/scripts/android-version.sh $(PLATFORM_VERSION))
 MAJOR_VERSION=$(shell $(CONFIG_SHELL) $(srctree)/scripts/android-major-version.sh $(PLATFORM_VERSION))

@@ -74,18 +74,12 @@ void __iomem *g3d1_outstanding_regs;
 #endif /* CONFIG_EXYNOS_BUSMONITOR */
 
 /*  clk,vol,abb,min,max,down stay, pm_qos mem, pm_qos int, pm_qos cpu_kfc_min, pm_qos cpu_egl_max */
-/*
- * j3y17lte (LineageOS): stock thresholds only leave 553 MHz above 99% load and
- * drop 666/830 MHz below 98%, i.e. the GPU stays saturated at 553 MHz unless
- * Samsung's framework booster raises dvfs_min_lock (not present on LineageOS).
- * 553/666/830 MHz share the same 0.90 V, so use regular up/down thresholds.
- */
 static gpu_dvfs_info gpu_dvfs_table_default[] = {
-	{830, 900000, 0, 75, 100, 5, 0, 666000, 467000, 1144000, CPU_MAX},
-	{666, 900000, 0, 70,  90, 3, 0, 666000, 467000, 962000, CPU_MAX},
-	{553, 900000, 0, 60,  85, 3, 0, 666000, 467000, 757000, CPU_MAX},
-	{415, 900000, 0, 50,  85, 3, 0, 415000, 467000, 676000, CPU_MAX},
-	{350, 850000, 0, 10,  80, 1, 0, 415000, 467000, 546000, CPU_MAX},
+	{830, 900000, 0, 98, 100, 5, 0, 666000, 467000, 1144000, CPU_MAX},
+	{666, 900000, 0, 98,  99, 3, 0, 666000, 467000, 962000, CPU_MAX},
+	{553, 900000, 0, 90,  99, 5, 0, 666000, 467000, 757000, CPU_MAX},
+	{415, 900000, 0, 70,  98, 3, 0, 415000, 467000, 676000, CPU_MAX},
+	{350, 850000, 0, 10,  88, 1, 0, 415000, 467000, 546000, CPU_MAX},
 };
 
 static int mif_min_table[] = {

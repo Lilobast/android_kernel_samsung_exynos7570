@@ -45,6 +45,12 @@ ifeq ($(CACHES_ENABLE), true)
     EXTRA_CFLAGS += -DDEFEX_CACHES_ENABLE
 endif
 
+# LineageOS: disable DEFEX when the bootloader reports an unlocked device
+# (androidboot.verifiedbootstate=orange, always true for a custom ROM).
+# Its safeplace list only knows Samsung's root binaries, so on user builds it
+# kills LineageOS ones, e.g. vold's /system/bin/fsck_msdos (SD card unmountable).
+EXTRA_CFLAGS += -DDEFEX_DEPENDING_ON_OEMUNLOCK
+
 ifneq (,$(filter userdebug eng, $(TARGET_BUILD_VARIANT)))
     obj-y += defex_debug.o
     EXTRA_CFLAGS += -DDEFEX_PERMISSIVE_SP

@@ -462,12 +462,29 @@ static struct mdnie_table main_table[SCENARIO_MAX][MODE_MAX] = {
 
 #undef MDNIE_SET
 
+/*
+ * C8h (seq index 2): byte 1 enables the block, then three R/G/B gain sets
+ * (0xFC = unity). The stock eBook preset uses it for its warm tint:
+ * 01 .. FC E7 48 | FC E7 48 | FC E7 48.
+ */
+static struct mdnie_gain_info gain_info = {
+	.index = 2,
+	.reg = 0xC8,
+	.en = 1,
+	.sets = 3,
+	.r = {6, 24, 42},
+	.g = {12, 30, 48},
+	.b = {18, 36, 54},
+};
+
 static struct mdnie_tune tune_info = {
 	.bypass_table = bypass_table,
 	.accessibility_table = accessibility_table,
 	.hbm_table = hbm_table,
 	.dmb_table = dmb_table,
 	.main_table = main_table,
+
+	.gain_info = &gain_info,
 
 	.get_hbm_index = get_hbm_index,
 };

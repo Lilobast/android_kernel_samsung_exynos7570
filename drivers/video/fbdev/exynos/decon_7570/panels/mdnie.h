@@ -124,6 +124,21 @@ struct mdnie_color_lens_info {
 	u32 max_w;
 };
 
+/*
+ * Panel RGB gain register (e.g. TD4100 C8h): an enable byte and per-channel
+ * gain bytes, repeated in several RGB sets. Used by the rgb_gain attribute.
+ */
+#define MDNIE_GAIN_SETS_MAX	4
+struct mdnie_gain_info {
+	u32 index;	/* seq index of the gain command */
+	u32 reg;	/* expected register (cmd[0]) */
+	u32 en;		/* offset of the enable byte */
+	u32 sets;	/* number of RGB sets */
+	u32 r[MDNIE_GAIN_SETS_MAX];
+	u32 g[MDNIE_GAIN_SETS_MAX];
+	u32 b[MDNIE_GAIN_SETS_MAX];
+};
+
 struct mdnie_tune {
 	struct mdnie_table	*bypass_table;
 	struct mdnie_table	*light_notification_table;
@@ -138,6 +153,7 @@ struct mdnie_tune {
 	struct mdnie_scr_info	*scr_info;
 	struct mdnie_night_info	*night_info;
 	struct mdnie_color_lens_info *color_lens_info;
+	struct mdnie_gain_info	*gain_info;
 	unsigned char **coordinate_table;
 	unsigned char *night_mode_table;
 	unsigned char *color_lens_table;
@@ -208,6 +224,11 @@ struct mdnie_info {
 
 	struct mdnie_table table_buffer;
 	mdnie_t sequence_buffer[256];
+
+	/* rgb_gain: 1..255 per channel, 255 = unchanged */
+	unsigned int gain[3];
+	struct mdnie_table gain_table;
+	mdnie_t gain_buffer[256];
 };
 
 extern int mdnie_register(struct device *p, void *data, mdnie_w w, mdnie_r r, unsigned int *coordinate, struct mdnie_tune *tune);

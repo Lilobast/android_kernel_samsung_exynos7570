@@ -56,6 +56,51 @@ static int mdnie_write(struct mdnie_info *mdnie, struct mdnie_table *table, unsi
 	return ret;
 }
 
+/*
+ * Returns the table to send: either @table, or a copy with the panel RGB gain
+ * applied (the stored tables are never modified).
+ */
+static struct mdnie_table *mdnie_gain_table(struct mdnie_info *mdnie, struct mdnie_table *table)
+{
+	struct mdnie_gain_info *gi = mdnie->tune->gain_info;
+	struct mdnie_seq_info *seq;
+	mdnie_t *buf;
+	unsigned int i, c, max_off = 0;
+	const u32 *off[3];
+
+	if (!gi || (mdnie->gain[0] >= 255 && mdnie->gain[1] >= 255 && mdnie->gain[2] >= 255))
+		return table;
+
+	if (gi->index >= MDNIE_IDX_MAX || gi->sets > MDNIE_GAIN_SETS_MAX)
+		return table;
+
+	seq = &table->seq[gi->index];
+	if (IS_ERR_OR_NULL(seq->cmd) || !seq->len || seq->len > sizeof(mdnie->gain_buffer) ||
+	    seq->cmd[0] != gi->reg)
+		return table;
+
+	off[0] = gi->r;
+	off[1] = gi->g;
+	off[2] = gi->b;
+	for (c = 0; c < 3; c++)
+		for (i = 0; i < gi->sets; i++)
+			max_off = max(max_off, off[c][i]);
+	if (max(max_off, gi->en) >= seq->len)
+		return table;
+
+	memcpy(&mdnie->gain_table, table, sizeof(*table));
+	memcpy(mdnie->gain_buffer, seq->cmd, seq->len);
+	mdnie->gain_table.seq[gi->index].cmd = mdnie->gain_buffer;
+	buf = mdnie->gain_buffer;
+
+	buf[gi->en] = 1;
+	for (c = 0; c < 3; c++)
+		for (i = 0; i < gi->sets; i++)
+			buf[off[c][i]] = (mdnie_t)(buf[off[c][i]] * mdnie->gain[c] / 255);
+
+	return &mdnie->gain_table;
+}
+
 static int mdnie_write_table(struct mdnie_info *mdnie, struct mdnie_table *table)
 {
 	int i, ret = 0;
@@ -70,7 +115,7 @@ static int mdnie_write_table(struct mdnie_info *mdnie, struct mdnie_table *table
 
 	mutex_lock(&mdnie->dev_lock);
 
-	buf = table;
+	buf = mdnie_gain_table(mdnie, table);
 
 	ret = mdnie_write(mdnie, buf, i);
 
@@ -766,7 +811,41 @@ static ssize_t hmtColorTemp_store(struct device *dev,
 }
 #endif
 
+static ssize_t rgb_gain_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct mdnie_info *mdnie = dev_get_drvdata(dev);
+
+	return sprintf(buf, "%u %u %u\n", mdnie->gain[0], mdnie->gain[1], mdnie->gain[2]);
+}
+
+static ssize_t rgb_gain_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct mdnie_info *mdnie = dev_get_drvdata(dev);
+	unsigned int r, g, b;
+
+	if (sscanf(buf, "%u %u %u", &r, &g, &b) != 3)
+		return -EINVAL;
+
+	if (!r || !g || !b || r > 255 || g > 255 || b > 255)
+		return -EINVAL;
+
+	mutex_lock(&mdnie->lock);
+	mdnie->gain[0] = r;
+	mdnie->gain[1] = g;
+	mdnie->gain[2] = b;
+	mutex_unlock(&mdnie->lock);
+
+	dev_info(dev, "%s: %u %u %u\n", __func__, r, g, b);
+
+	mdnie_update(mdnie);
+
+	return count;
+}
+
 static DEVICE_ATTR(mode, 0664, mode_show, mode_store);
+static DEVICE_ATTR(rgb_gain, 0664, rgb_gain_show, rgb_gain_store);
 static DEVICE_ATTR(scenario, 0664, scenario_show, scenario_store);
 static DEVICE_ATTR(accessibility, 0664, accessibility_show, accessibility_store);
 static DEVICE_ATTR(color_correct, 0444, color_correct_show, NULL);
@@ -986,6 +1065,7 @@ int mdnie_register(struct device *p, void *data, mdnie_w w, mdnie_r r,
 	mdnie->night_mode = NIGHT_MODE_OFF;
 	mdnie->light_notification = LIGHT_NOTIFICATION_OFF;
 	mdnie->color_lens = COLOR_LENS_OFF;
+	mdnie->gain[0] = mdnie->gain[1] = mdnie->gain[2] = 255;
 
 	mdnie->wrgb_default.r = mdnie->wrgb_ldu.r = 255;
 	mdnie->wrgb_default.g = mdnie->wrgb_ldu.r = 255;
@@ -1019,6 +1099,12 @@ int mdnie_register(struct device *p, void *data, mdnie_w w, mdnie_r r,
 		pr_err("failed to create mdnie device\n");
 		ret = -EINVAL;
 		goto exit2;
+	}
+
+	if (tune->gain_info) {
+		ret = sysfs_create_file(&mdnie->dev->kobj, &dev_attr_rgb_gain.attr);
+		if (ret < 0)
+			pr_err("failed to create mdnie rgb_gain attribute\n");
 	}
 
 	if (tune->scr_info->cr && tune->scr_info->wr && tune->scr_info->wg && tune->scr_info->wb) {

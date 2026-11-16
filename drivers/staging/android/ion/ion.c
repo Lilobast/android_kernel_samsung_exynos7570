@@ -766,7 +766,7 @@ struct ion_handle *ion_handle_get_by_id(struct ion_client *client,
 	handle = ion_handle_get_by_id_nolock(client, id);
 	mutex_unlock(&client->lock);
 
-	return ERR_PTR(-EINVAL);
+	return handle;
 }
 
 static int ion_handle_add(struct ion_client *client, struct ion_handle *handle)

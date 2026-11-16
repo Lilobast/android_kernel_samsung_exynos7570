@@ -14,6 +14,7 @@
 #include <net/netlink.h>
 #include <linux/netdevice.h>
 #include <linux/ieee80211.h>
+#include <linux/compat.h>
 #include "mib.h"
 #include <scsc/scsc_mx.h>
 #include <scsc/scsc_log_collector.h>
@@ -2966,6 +2967,25 @@ int slsi_ioctl(struct net_device *dev, struct ifreq *rq, int cmd)
 		ret = -EINVAL;
 		goto exit;
 	}
+#ifdef CONFIG_COMPAT
+	if (is_compat_task()) {
+		/* 32-bit userspace (j3y17lte): 4-byte buffer pointer, 12-byte struct */
+		struct {
+			compat_uptr_t buf;
+			int           used_len;
+			int           total_len;
+		} compat_priv_cmd;
+
+		if (copy_from_user(&compat_priv_cmd, (void __user *)rq->ifr_data, sizeof(compat_priv_cmd))) {
+			ret = -EFAULT;
+			SLSI_NET_ERR(dev, "ifr data failed (compat)\n");
+			goto exit;
+		}
+		priv_cmd.buf = compat_ptr(compat_priv_cmd.buf);
+		priv_cmd.used_len = compat_priv_cmd.used_len;
+		priv_cmd.total_len = compat_priv_cmd.total_len;
+	} else
+#endif
 	if (copy_from_user((void *)&priv_cmd, (void *)rq->ifr_data, sizeof(struct android_wifi_priv_cmd))) {
 		ret = -EFAULT;
 		SLSI_NET_ERR(dev, "ifr data failed\n");

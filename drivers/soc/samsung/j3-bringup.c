@@ -271,4 +271,5 @@ static int __init j3_bringup_init(void)
 		log_buf ? "on" : "FAILED", early_con ? "was on" : "off", pmu ? "on" : "FAILED");
 	return 0;
 }
-early_initcall(j3_bringup_init);
+/* console_initcall: runs in console_init(), before every early_initcall (ioremap works by then) */
+console_initcall(j3_bringup_init);

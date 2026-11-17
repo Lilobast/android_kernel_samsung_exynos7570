@@ -22,6 +22,7 @@
 #include <soc/samsung/exynos-pmu.h>
 
 #if defined(CONFIG_SEC_PM) && defined(CONFIG_MUIC_NOTIFIER)
+#include <linux/of.h>
 #include <linux/muic/common/muic.h>
 #include <linux/muic/common/muic_notifier.h>
 #if defined(CONFIG_PDIC_NOTIFIER)
@@ -862,6 +863,9 @@ static int __init cpu_power_mode_init(void)
 
 static int __init exynos_cpupm_init(void)
 {
+	if (!of_machine_is_compatible("samsung,exynos850"))
+		return 0;	/* 850 PMU CAL only (not on the 7570 j3y17lte) */
+
 	cpu_power_mode_init();
 
 #ifdef CONFIG_ARM64_EXYNOS_CPUIDLE
@@ -955,6 +959,9 @@ static int cpuhp_cpupm_disable_idle(unsigned int cpu)
 
 static int __init exynos_cpupm_early_init(void)
 {
+	if (!of_machine_is_compatible("samsung,exynos850"))
+		return 0;	/* 850 PMU CAL only (not on the 7570 j3y17lte) */
+
 	cpuhp_setup_state(CPUHP_AP_EXYNOS_IDLE_CTRL,
 				"AP_EXYNOS_IDLE_CTROL",
 				cpuhp_cpupm_enable_idle,

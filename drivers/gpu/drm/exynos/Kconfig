@@ -42,6 +42,16 @@ config DRM_EXYNOS7570_DECON
 	  DECON (DECON-INT) display controller of the Exynos 7570. Bring-up
 	  stage: takes over the video-mode pipeline started by the bootloader.
 
+config DRM_EXYNOS7570_DSIM
+	bool "MIPI-DSI host on Exynos 7570"
+	depends on DRM_EXYNOS7570_DECON
+	select DRM_MIPI_DSI
+	select DRM_PANEL
+	help
+	  MIPI-DSI master (DSIM) and D-PHY of the Exynos 7570 (Samsung CAL from
+	  the 3.18 decon_7570 driver). Adopts the link the bootloader started
+	  and powers link and panel down/up on blank/unblank.
+
 config DRM_EXYNOS_MIXER
 	bool "Mixer"
 	help

@@ -77,6 +77,16 @@ config DRM_PANEL_JDI_LT070ME05000
 	  The panel has a 1200(RGB)×1920 (WUXGA) resolution and uses
 	  24 bit per pixel.
 
+config DRM_PANEL_SAMSUNG_TD4100_J3Y17
+	tristate "Samsung Galaxy J3 2017 TD4100 LCD"
+	depends on OF
+	depends on DRM_MIPI_DSI
+	depends on BACKLIGHT_CLASS_DEVICE
+	depends on I2C
+	help
+	  Synaptics TD4100 TDDI panel (720x1280, MIPI-DSI video mode) with the
+	  ISL98611 backlight/bias IC, as used in the Galaxy J3 2017 (j3y17lte).
+
 config DRM_PANEL_SAMSUNG_LD9040
 	tristate "Samsung LD9040 RGB/SPI panel"
 	depends on OF && SPI

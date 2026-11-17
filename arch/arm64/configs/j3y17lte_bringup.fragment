@@ -87,6 +87,9 @@ CONFIG_MUIC_SM5504=y
 # Display: Exynos DRM with the 7570 DECON (stage D1: bootloader takeover), fbdev emulation for the console
 CONFIG_DRM_EXYNOS=y
 CONFIG_DRM_EXYNOS7570_DECON=y
+# Display stage D2: 7570 DSIM (DSI host, D-PHY) + TD4100 panel / ISL98611 backlight
+CONFIG_DRM_EXYNOS7570_DSIM=y
+CONFIG_DRM_PANEL_SAMSUNG_TD4100_J3Y17=y
 # CONFIG_DRM_EXYNOS_FIMD is not set
 # CONFIG_DRM_EXYNOS5433_DECON is not set
 # CONFIG_DRM_EXYNOS7_DECON is not set

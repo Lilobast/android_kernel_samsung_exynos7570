@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Galaxy J3 2017 display: DECON-INT @14830000 (exynos7570-rev01.dtsi decon_fb).
- * Stage D1: Exynos DRM takes over the video-mode pipeline started by S-Boot
- * (DSIM @14800000 + TD4100 panel untouched until the DSIM/panel port).
+ * Galaxy J3 2017 display: DECON-INT @14830000 -> DSIM @14800000 (4-lane D-PHY)
+ * -> Synaptics TD4100 panel, ISL98611 backlight/bias IC on I2C @13890000.
+ * Values from the 3.18 exynos7570-rev01.dtsi and exynos7570-j3y17lte_common.dtsi.
+ *
+ * Stage D2: the 7570 DSIM driver adopts the S-Boot video-mode link and powers
+ * link + panel off/on on blank. D1 fallback: delete the dsim node and add
+ * "samsung,d1-fixed-output;" to the decon node.
  */
 
 / {
@@ -15,5 +19,74 @@
 		clock-names = "decon_core";
 		samsung,width-mm = <62>;	/* 5.0" 720x1280 TD4100 */
 		samsung,height-mm = <110>;
+	};
+
+	dsim: dsim@14800000 {
+		compatible = "samsung,exynos7570-dsim";
+		reg = <0x0 0x14800000 0x100>,	/* DSIM */
+		      <0x0 0x148f100c 0x4>;	/* SYSREG_DISPAUD MIPI_PHY_CON */
+		reg-names = "dsim", "phy";
+		interrupts = <0 207 4>;		/* not used yet (polled) */
+		clocks = <&clock 704>,		/* dispaud_dsim0 */
+			 <&clock 721>,		/* dispaud_mipiphy_rxclkesc0 */
+			 <&clock 720>;		/* dispaud_mipiphy_txbyteclkhs */
+		clock-names = "dsim_pclk", "dphy_escclk", "dphy_byteclk";
+		samsung,pmu-syscon = <&pmu_system_controller>;
+		samsung,phy-isolation = <0x70c>;	/* PMU MIPI_PHY_M4S4_CONTROL */
+		samsung,phy-reset-bit = <0>;
+		data_lane_cnt = <4>;
+		lcd_info = <&td4100_timing>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		panel@0 {
+			compatible = "samsung,td4100-j3y17";
+			reg = <0>;
+			vddi-supply = <&ldo20_reg>;		/* LCD_1P8 */
+			reset-gpios = <&gpd2 0 0>;		/* gpio_lcd_rst */
+			enp-gpios = <&gpa2 0 0>;		/* gpio_panel_enp */
+			enn-gpios = <&gpa2 1 0>;		/* gpio_panel_enn */
+			blic-gpios = <&gpa1 2 0>;		/* gpio_blic_on */
+			samsung,blic = <&isl98611>;
+			samsung,rev = <2>;			/* LTPS 2nd (lcdtype 4B6220) */
+		};
+	};
+
+	/* 3.18 td4100_hd lcd_info node (j3y17lte_common.dtsi) */
+	td4100_timing: td4100-timing {
+		mode = <0>;			/* video mode */
+		resolution = <720 1280>;
+		dispif_resol = <720 1280>;
+		size = <62 110>;
+		timing,refresh = <60>;
+		timing,dsim_h-porch = <80 750 1>;	/* hbp hfp hsa */
+		timing,dsim_v-porch = <10 10 1>;	/* vbp vfp vsa */
+		timing,decon_h-porch = <80 753 1>;
+		timing,decon_v-porch = <10 10 1>;
+		timing,dsi-hs-clk = <728>;
+		timing,pms = <2 112 1>;			/* 26 MHz * 112 / (2 * 2^1) = 728 MHz */
+		timing,dsi-escape-clk = <16>;
+		rev = <2>;
+	};
+
+	/* I2C bus 2 (3.18 i2c_2): ISL98611 LCD backlight/bias IC */
+	i2c_2: i2c@13890000 {
+		compatible = "samsung,s3c2440-i2c";
+		reg = <0x0 0x13890000 0x100>;
+		interrupts = <0 430 4>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&i2c2_bus>;
+		clocks = <&clock 311>, <&clock 311>;
+		clock-names = "rate_i2c", "gate_i2c";
+		samsung,i2c-sda-delay = <100>;
+		samsung,i2c-max-bus-freq = <400000>;
+		status = "okay";
+
+		isl98611: isl98611@29 {
+			compatible = "isil,isl98611";
+			reg = <0x29>;
+		};
 	};
 };

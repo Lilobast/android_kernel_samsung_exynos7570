@@ -248,6 +248,11 @@ extern struct platform_driver fimd_driver;
 extern struct platform_driver exynos5433_decon_driver;
 extern struct platform_driver decon_driver;
 extern struct platform_driver exynos7570_decon_driver;
+extern struct platform_driver exynos7570_dsim_driver;
+
+/* Exynos 7570 DECON video output, driven by the 7570 DSIM driver */
+void exynos7570_decon_set_output(bool on);
+u32 exynos7570_decon_read_linecnt(void);
 extern struct platform_driver dp_driver;
 extern struct platform_driver dsi_driver;
 extern struct platform_driver mixer_driver;

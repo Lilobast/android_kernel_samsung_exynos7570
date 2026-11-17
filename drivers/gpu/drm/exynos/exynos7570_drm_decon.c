@@ -5,12 +5,15 @@
  * Register programming from the 3.18 decon_7570 fbdev driver (decon_reg_7570.c),
  * CRTC/plane structure from exynos7_drm_decon.c.
  *
- * Bring-up stage D1 ("takeover"): S-Boot leaves DECON, DSIM and the panel
- * running in MIPI video mode. This driver keeps the bootloader timings, DSI
- * link and panel as they are, builds the DRM mode from VIDTCON0-4 and only
- * re-points the windows at DRM framebuffers. A small built-in encoder and
- * connector stand in for exynos_drm_dsi + drm_panel until stage D2 (DSIM and
- * TD4100 panel control) is ported.
+ * S-Boot leaves DECON, DSIM and the panel running in MIPI video mode. This
+ * driver keeps the bootloader timings (the VCLK and VIDTCON setup are never
+ * reprogrammed) and re-points the windows at DRM framebuffers.
+ *
+ * Stage D2: the 7570 DSIM driver (exynos7570_drm_dsim.c) is the encoder and
+ * starts/stops the video output through exynos7570_decon_set_output(), in the
+ * 3.18 order (DSIM HS before DECON on, DECON stopped before DSIM off).
+ * Stage D1 fallback (DT "samsung,d1-fixed-output"): a built-in fixed-mode
+ * encoder/connector, the output never stops.
  */
 #include <drm/drmP.h>
 #include <drm/drm_atomic_helper.h>
@@ -20,6 +23,7 @@
 #include <linux/clk.h>
 #include <linux/component.h>
 #include <linux/interrupt.h>
+#include <linux/iopoll.h>
 #include <linux/kernel.h>
 #include <linux/of.h>
 #include <linux/of_device.h>
@@ -49,12 +53,15 @@ struct decon7570_context {
 	wait_queue_head_t		wait_vsync_queue;
 	atomic_t			wait_vsync_event;
 
-	/* stage D1: fixed panel mode taken over from the bootloader */
+	/* stage D1 fallback: fixed panel mode taken over from the bootloader */
+	bool				fixed_output;
 	struct drm_display_mode		boot_mode;
 	struct drm_encoder		encoder;
 	struct drm_connector		connector;
 	u32				width_mm, height_mm;
 };
+
+static struct decon7570_context *decon7570_the_ctx;
 
 static const uint32_t decon7570_formats[] = {
 	DRM_FORMAT_XRGB8888,
@@ -293,10 +300,11 @@ static void decon7570_enable(struct exynos_drm_crtc *crtc)
 	pm_runtime_get_sync(ctx->dev);
 
 	/*
-	 * D1: the video-mode pipeline (timings, VCLK divider, DSI) is the one
-	 * S-Boot started; keep it running and only (re)start the output.
+	 * The video-mode timings and VCLK divider are the ones S-Boot set up.
+	 * With the DSIM driver the output is started by the DSIM once its HS
+	 * clock runs; the D1 fallback (re)starts it here.
 	 */
-	if (!(dc_read(ctx, VIDCON0) & VIDCON0_ENVID_F)) {
+	if (ctx->fixed_output && !(dc_read(ctx, VIDCON0) & VIDCON0_ENVID_F)) {
 		dc_write_mask(ctx, VIDCON0, ~0, VIDCON0_ENVID_F | VIDCON0_ENVID);
 		decon7570_update(ctx);
 	}
@@ -319,8 +327,9 @@ static void decon7570_disable(struct exynos_drm_crtc *crtc)
 		decon7570_disable_plane(crtc, &ctx->planes[i]);
 
 	/*
-	 * D1: without DSIM/panel control the panel would show garbage if the
-	 * video stream stopped, so DECON keeps running (windows off = black).
+	 * D1 fallback: without DSIM/panel control the panel would show garbage if
+	 * the video stream stopped, so DECON keeps running (windows off = black).
+	 * D2: the DSIM already stopped the output before powering the link down.
 	 */
 	pm_runtime_put_sync(ctx->dev);
 	ctx->suspended = true;
@@ -336,6 +345,44 @@ static const struct exynos_drm_crtc_ops decon7570_crtc_ops = {
 	.disable_plane	= decon7570_disable_plane,
 	.atomic_flush	= decon7570_atomic_flush,
 };
+
+/*
+ * Video output on/off for the DSIM driver (3.18 decon_reg_start/decon_reg_stop,
+ * video mode): on = ENVID + ENVID_F; off = per-frame off, then wait until the
+ * current frame finished (STOP_STATUS clear, 30 ms timeout as in 3.18).
+ */
+void exynos7570_decon_set_output(bool on)
+{
+	struct decon7570_context *ctx = decon7570_the_ctx;
+	u32 val;
+	int ret;
+
+	if (!ctx)
+		return;
+
+	if (on) {
+		if (dc_read(ctx, VIDCON0) & VIDCON0_ENVID_F)
+			return;
+		dc_write_mask(ctx, VIDCON0, ~0, VIDCON0_ENVID_F | VIDCON0_ENVID);
+		decon7570_update(ctx);
+		return;
+	}
+
+	dc_write_mask(ctx, VIDCON0, 0, VIDCON0_ENVID_F);
+	decon7570_update(ctx);
+	ret = readl_poll_timeout(ctx->regs + VIDCON0, val,
+				 !(val & VIDCON0_DECON_STOP_STATUS), 10, 30000);
+	if (ret)
+		dev_err(ctx->dev, "output stop timeout: VIDCON0 %08x VIDCON1 %08x\n",
+			val, dc_read(ctx, VIDCON1(0)));
+}
+
+u32 exynos7570_decon_read_linecnt(void)
+{
+	struct decon7570_context *ctx = decon7570_the_ctx;
+
+	return ctx ? VIDCON1_LINECNT_GET(dc_read(ctx, VIDCON1(0))) : 0;
+}
 
 static irqreturn_t decon7570_irq_handler(int irq, void *dev_id)
 {
@@ -499,7 +546,7 @@ static int decon7570_bind(struct device *dev, struct device *master, void *data)
 	if (IS_ERR(ctx->crtc))
 		return PTR_ERR(ctx->crtc);
 
-	return decon7570_create_output(ctx, drm_dev);
+	return ctx->fixed_output ? decon7570_create_output(ctx, drm_dev) : 0;
 }
 
 static void decon7570_unbind(struct device *dev, struct device *master,
@@ -546,6 +593,8 @@ static int decon7570_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
+	ctx->fixed_output = of_property_read_bool(dev->of_node,
+						  "samsung,d1-fixed-output");
 	of_property_read_u32(dev->of_node, "samsung,width-mm", &ctx->width_mm);
 	of_property_read_u32(dev->of_node, "samsung,height-mm", &ctx->height_mm);
 
@@ -574,6 +623,9 @@ static int decon7570_probe(struct platform_device *pdev)
 	if (ret)
 		goto err_pm;
 
+	decon7570_the_ctx = ctx;
+	dev_info(dev, "output: %s\n", ctx->fixed_output ?
+		 "D1 fixed (bootloader DSI link)" : "7570 DSIM driver");
 	return 0;
 
 err_pm:
@@ -587,6 +639,7 @@ static int decon7570_remove(struct platform_device *pdev)
 {
 	struct decon7570_context *ctx = platform_get_drvdata(pdev);
 
+	decon7570_the_ctx = NULL;
 	component_del(&pdev->dev, &decon7570_component_ops);
 	pm_runtime_disable(&pdev->dev);
 	clk_disable_unprepare(ctx->core_clk);

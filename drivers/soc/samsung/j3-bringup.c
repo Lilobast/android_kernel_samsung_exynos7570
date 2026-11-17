@@ -5,7 +5,10 @@
  * There is no UART on this phone, so while the 4.19 kernel is brought up:
  *  - the kernel log is copied into the Samsung "exynos-snapshot" log_kernel ring
  *    (layout taken from the 3.18 exynos-ss driver), which the 3.18 kernel of TWRP
- *    shows as /proc/last_kmsg after the next reboot;
+ *    shows as /proc/last_kmsg after the next reboot:
+ *      head.S       writes "J3:head\n" with the MMU off (first instructions),
+ *      earlycon     "earlycon=j3ram" logs from setup_arch on (first 256 KiB of the ring),
+ *      j3log        the full 2 MiB ring from early_initcall on;
  *  - the reboot reason is set to "recovery" as early as possible, so a panic, a
  *    restart or a watchdog reset lands in TWRP instead of boot-looping;
  *  - a restart handler (PMU SWRESET) and a power-off handler (PS_HOLD low) are
@@ -23,14 +26,18 @@
 #include <linux/notifier.h>
 #include <linux/pm.h>
 #include <linux/reboot.h>
+#include <linux/serial_core.h>
+#include <linux/sizes.h>
 #include <linux/spinlock.h>
 #include <linux/string.h>
+#include <asm/early_ioremap.h>
 
 #define ESS_HDR_PADDR		0x46600000UL
 #define ESS_HDR_SIZE		0x1000
 #define ESS_OFF_LAST_LOGBUF	0x200
 #define LOG_PADDR		0x46800000UL
 #define LOG_SIZE		0x200000UL
+#define EARLY_LOG_SIZE		SZ_256K
 #define LKMSG_MAGIC		0x0000000a6c6c7546ULL
 
 #define PMU_PADDR		0x11C80000UL
@@ -49,13 +56,44 @@
 
 static void __iomem *ess_hdr;
 static u8 __iomem *log_buf;
-static size_t log_pos;
+static size_t log_pos;		/* shared by earlycon and j3log: one continuous text */
 static void __iomem *pmu;
 static DEFINE_RAW_SPINLOCK(j3_log_lock);
 
 /* While bringing up, every reset should end in TWRP. */
 static bool j3_reset_to_recovery = true;
 
+/* ---- earlycon: from setup_arch (parse_early_param) until early_initcall ---- */
+static void __iomem *early_hdr;
+static u8 __iomem *early_log;
+static struct console *early_con;
+
+static void j3_early_write(struct console *con, const char *s, unsigned int n)
+{
+	while (n-- && log_pos < EARLY_LOG_SIZE)
+		writeb_relaxed(*s++, early_log + log_pos++);
+	writel_relaxed((u32)(LOG_PADDR + log_pos), early_hdr + ESS_OFF_LAST_LOGBUF);
+	dsb(sy);
+}
+
+static int __init j3_early_setup(struct earlycon_device *dev, const char *opt)
+{
+	u32 p;
+
+	early_hdr = early_ioremap(ESS_HDR_PADDR, ESS_HDR_SIZE);
+	early_log = early_ioremap(LOG_PADDR, EARLY_LOG_SIZE);
+	if (!early_hdr || !early_log)
+		return -ENOMEM;
+	/* continue after the head.S marker (or start the ring fresh) */
+	p = readl_relaxed(early_hdr + ESS_OFF_LAST_LOGBUF);
+	log_pos = (p >= LOG_PADDR && p < LOG_PADDR + 64) ? p - LOG_PADDR : 0;
+	dev->con->write = j3_early_write;
+	early_con = dev->con;
+	return 0;
+}
+EARLYCON_DECLARE(j3ram, j3_early_setup);
+
+/* ---- j3log: the full ring, from early_initcall on ---- */
 static void j3_log_write(struct console *con, const char *s, unsigned int n)
 {
 	unsigned long flags;
@@ -84,7 +122,7 @@ static void j3_log_write(struct console *con, const char *s, unsigned int n)
 static struct console j3_log_console = {
 	.name	= "j3log",
 	.write	= j3_log_write,
-	.flags	= CON_PRINTBUFFER | CON_ENABLED | CON_ANYTIME,
+	.flags	= CON_ENABLED | CON_ANYTIME,
 	.index	= -1,
 };
 
@@ -146,15 +184,6 @@ static void j3_power_off(void)
 
 static int __init j3_bringup_init(void)
 {
-	ess_hdr = ioremap(ESS_HDR_PADDR, ESS_HDR_SIZE);
-	log_buf = (u8 __iomem *)ioremap_wc(LOG_PADDR, LOG_SIZE);
-	if (ess_hdr && log_buf) {
-		/* start a fresh last_kmsg: no wrap magic, write pointer at the start */
-		writeq_relaxed(0, log_buf + LOG_SIZE - 8);
-		log_pos = 0;
-		register_console(&j3_log_console);
-	}
-
 	pmu = ioremap(PMU_PADDR, PMU_SIZE);
 	if (pmu) {
 		j3_set_reason(SEC_RESET_REASON_RECOVERY);
@@ -163,8 +192,28 @@ static int __init j3_bringup_init(void)
 		if (!pm_power_off)
 			pm_power_off = j3_power_off;
 	}
-	pr_info("j3-bringup: last_kmsg ring %s, PMU %s, resets go to recovery\n",
-		log_buf ? "on" : "FAILED", pmu ? "on" : "FAILED");
+
+	ess_hdr = ioremap(ESS_HDR_PADDR, ESS_HDR_SIZE);
+	log_buf = (u8 __iomem *)ioremap_wc(LOG_PADDR, LOG_SIZE);
+	if (ess_hdr && log_buf) {
+		console_lock();		/* no printk may land between the two consoles */
+		if (early_con) {
+			early_con->flags &= ~CON_ENABLED;	/* log_pos continues in the full ring */
+		} else {
+			/* no earlycon: start after the head.S marker, replay the whole log */
+			u32 p = readl_relaxed(ess_hdr + ESS_OFF_LAST_LOGBUF);
+
+			log_pos = (p >= LOG_PADDR && p < LOG_PADDR + 64) ? p - LOG_PADDR : 0;
+			j3_log_console.flags |= CON_PRINTBUFFER;
+		}
+		writeq_relaxed(0, log_buf + LOG_SIZE - 8);
+		console_unlock();
+		register_console(&j3_log_console);
+		if (early_con)
+			unregister_console(early_con);
+	}
+	pr_info("j3-bringup: last_kmsg ring %s (earlycon %s), PMU %s, resets go to recovery\n",
+		log_buf ? "on" : "FAILED", early_con ? "was on" : "off", pmu ? "on" : "FAILED");
 	return 0;
 }
 early_initcall(j3_bringup_init);

@@ -3,10 +3,16 @@
 # Milestone 1: only CPU/GIC/timer/memory exist in the j3 bring-up dts. The kernel panics on purpose
 # (rdinit points to a missing file) and j3-bringup resets into TWRP, where /proc/last_kmsg shows the log.
 CONFIG_LOCALVERSION="-j3-bringup"
-CONFIG_CMDLINE="rdinit=/j3-no-init-on-purpose loglevel=8 ignore_loglevel panic=3"
+CONFIG_CMDLINE="earlycon=j3ram console=tty0 rdinit=/j3-no-init-on-purpose loglevel=8 ignore_loglevel panic=3"
 CONFIG_CMDLINE_EXTEND=y
 CONFIG_PANIC_TIMEOUT=3
 CONFIG_J3_BRINGUP=y
+# milestone 2 logs: head.S marker, earlycon j3ram (RAM ring), fbcon on the splash buffer
+CONFIG_SERIAL_EARLYCON=y
+CONFIG_FB_SIMPLE=y
+CONFIG_VT=y
+CONFIG_VT_CONSOLE=y
+CONFIG_FRAMEBUFFER_CONSOLE=y
 # keep addresses simple while debugging without a UART
 # CONFIG_RANDOMIZE_BASE is not set
 # Samsung SEC_DEBUG / DEBUG_SNAPSHOT stay on (the tree does not build without them); their

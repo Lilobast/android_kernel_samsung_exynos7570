@@ -23,6 +23,22 @@
 
 	chosen {
 		/* the bootloader replaces bootargs and fills in the initrd */
+		#address-cells = <2>;
+		#size-cells = <1>;
+		ranges;
+
+		/*
+		 * The bootloader leaves DECON scanning out its splash buffer (s3cfb.bootloaderfb=
+		 * 0x67000000, 720x1280). Until decon_7570 is ported, draw the console on it.
+		 */
+		framebuffer@67000000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0x67000000 0x384000>;
+			width = <720>;
+			height = <1280>;
+			stride = <2880>;
+			format = "a8r8g8b8";
+		};
 	};
 
 	/* As reported by the 3.18 kernel; 0x7e400000-0x7fffffff belongs to the secure world */

@@ -122,6 +122,23 @@ pe_header:
 	 */
 ENTRY(stext)
 	bl	preserve_boot_args
+#ifdef CONFIG_J3_BRINGUP
+	/*
+	 * Galaxy J3 bring-up (no UART): MMU and caches are off, so write "J3:head\n" straight
+	 * into the exynos-snapshot log_kernel ring (phys 0x46800000), point the ring write pointer
+	 * (u32 at 0x46600200) past it and clear the wrap magic at the ring end. The stock 3.18
+	 * recovery kernel then shows the marker in /proc/last_kmsg: proof that this kernel started.
+	 */
+	ldr	x0, =0x46800000
+	ldr	x1, =0x0a646165683a334a		// "J3:head\n"
+	str	x1, [x0]
+	ldr	x0, =0x46600200
+	ldr	w1, =0x46800008
+	str	w1, [x0]
+	ldr	x0, =0x469ffff8
+	str	xzr, [x0]
+	dsb	sy
+#endif
 	bl	el2_setup			// Drop to EL1, w0=cpu_boot_mode
 	adrp	x23, __PHYS_OFFSET
 	and	x23, x23, MIN_KIMG_ALIGN - 1	// KASLR offset, defaults to 0

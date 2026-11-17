@@ -405,6 +405,13 @@ static void sec_reboot(enum reboot_mode reboot_mode, const char *cmd)
 
 static int __init sec_reboot_init(void)
 {
+	/*
+	 * Exynos 7570: different INFORM layout and no exynos-pmu regmap (sec_reboot would
+	 * oops in exynos_pmu_read); exynos-reboot's 7570 variant sets the S-Boot reasons.
+	 */
+	if (of_machine_is_compatible("samsung,exynos7570"))
+		return 0;
+
 	mach_restart = arm_pm_restart;
 	pm_power_off = sec_power_off;
 	arm_pm_restart = sec_reboot;

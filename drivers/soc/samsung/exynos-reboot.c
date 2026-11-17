@@ -210,10 +210,100 @@ static const struct exynos_reboot_variant drv_data_v1 = {
 	.power_off = exynos_power_off_v1,
 };
 
+/*
+ * Exynos 7570 (Galaxy J3 2017 etc.): Samsung S-Boot reads the reboot reason from
+ * PMU INFORM2/INFORM3 (3.18 drivers/staging/samsung/sec_reboot.c); reset is PMU
+ * SWRESET bit 0, power off is PS_HOLD_CONTROL bit 8 low.
+ */
+#define E7570_SWRESET			0x0400
+#define E7570_INFORM2			0x0808
+#define E7570_INFORM3			0x080C
+#define E7570_PS_HOLD_CONTROL		0x330C
+
+#define SEC_POWER_OFF			0x0
+#define SEC_POWER_RESET			0x12345678
+#define SEC_RESET_REASON_PREFIX		0x12345670
+#define SEC_RESET_SET_PREFIX		0xabc00000
+#define SEC_RESET_REASON_UNKNOWN	(SEC_RESET_REASON_PREFIX | 0x0)
+#define SEC_RESET_REASON_DOWNLOAD	(SEC_RESET_REASON_PREFIX | 0x1)
+#define SEC_RESET_REASON_UPLOAD		(SEC_RESET_REASON_PREFIX | 0x2)
+#define SEC_RESET_REASON_RECOVERY	(SEC_RESET_REASON_PREFIX | 0x4)
+#define SEC_RESET_REASON_FOTA		(SEC_RESET_REASON_PREFIX | 0x5)
+#define SEC_RESET_REASON_BOOTLOADER	(SEC_RESET_REASON_PREFIX | 0xd)
+#define SEC_RESET_SET_DEBUG		(SEC_RESET_SET_PREFIX | 0xd0000)
+
+/* bring-up: send every restart to recovery (TWRP collects the log); exynos_reboot.force_recovery=1 */
+static bool force_recovery;
+module_param(force_recovery, bool, 0644);
+
+static void exynos7570_restart(enum reboot_mode mode, const char *cmd)
+{
+	void __iomem *pmu = exynos_reboot.reg_base;
+	u32 reason = SEC_RESET_REASON_UNKNOWN;
+	unsigned long val;
+
+	if (cmd) {
+		if (!strcmp(cmd, "recovery"))
+			reason = SEC_RESET_REASON_RECOVERY;
+		else if (!strcmp(cmd, "download"))
+			reason = SEC_RESET_REASON_DOWNLOAD;
+		else if (!strcmp(cmd, "bootloader"))
+			reason = SEC_RESET_REASON_BOOTLOADER;
+		else if (!strcmp(cmd, "upload"))
+			reason = SEC_RESET_REASON_UPLOAD;
+		else if (!strcmp(cmd, "fota"))
+			reason = SEC_RESET_REASON_FOTA;
+		else if (!strncmp(cmd, "debug", 5) && !kstrtoul(cmd + 5, 0, &val))
+			reason = SEC_RESET_SET_DEBUG | val;
+	}
+	if (force_recovery)
+		reason = SEC_RESET_REASON_RECOVERY;
+
+	dev_emerg(exynos_reboot.dev, "restart (%s), reason 0x%x\n", cmd ? cmd : "none", reason);
+	/* INFORM2 = reset (not power off): keeps S-Boot out of LP charging mode */
+	writel(SEC_POWER_RESET, pmu + E7570_INFORM2);
+	writel(reason, pmu + E7570_INFORM3);
+	wmb();
+	writel(0x1, pmu + E7570_SWRESET);
+
+	dbg_snapshot_spin_func();
+}
+
+static void exynos7570_power_off(void)
+{
+	void __iomem *pmu = exynos_reboot.reg_base;
+	int try = 0;
+
+	/*
+	 * TODO: with a charger driver, reboot into LP charging (INFORM2 = SEC_POWER_OFF)
+	 * when a cable is attached, and wait for the power key release (s2mpu06 keys).
+	 */
+	writel(SEC_POWER_OFF, pmu + E7570_INFORM2);
+	while (1) {
+		dev_emerg(exynos_reboot.dev, "power off: PS_HOLD low (try %d)\n", try++);
+		writel(readl(pmu + E7570_PS_HOLD_CONTROL) & ~(1 << 8),
+		       pmu + E7570_PS_HOLD_CONTROL);
+		mdelay(1000);
+		if (try >= 5) {
+			/* PMIC kept us alive (cable attached): restart instead of hanging */
+			exynos7570_restart(REBOOT_COLD, NULL);
+		}
+	}
+}
+
+static const struct exynos_reboot_variant drv_data_7570 = {
+	.reboot = exynos7570_restart,
+	.power_off = exynos7570_power_off,
+};
+
 static const struct of_device_id exynos_reboot_match[] = {
 	{
 		.compatible = "exynos,reboot-v1",
 		.data = &drv_data_v1,
+	},
+	{
+		.compatible = "samsung,exynos7570-reboot",
+		.data = &drv_data_7570,
 	},
 	{},
 };

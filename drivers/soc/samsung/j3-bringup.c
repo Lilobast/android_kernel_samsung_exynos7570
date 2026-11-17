@@ -250,10 +250,17 @@ static int j3_timeout = 120;
 core_param(j3_timeout, j3_timeout, int, 0644);
 static struct timer_list j3_timeout_timer;
 
+static void j3_timeout_restart(struct work_struct *w)
+{
+	kernel_restart("recovery");
+}
+static DECLARE_WORK(j3_timeout_work, j3_timeout_restart);
+
 static void j3_timeout_fn(struct timer_list *t)
 {
 	pr_emerg("j3-bringup: %d s bring-up timeout, resetting into recovery\n", j3_timeout);
-	j3_restart(NULL, 0, "recovery");
+	/* through machine_restart: exercises the exynos-reboot 7570 driver (j3_restart is the fallback) */
+	schedule_work(&j3_timeout_work);
 }
 
 static void j3_power_off(void)

@@ -64,7 +64,21 @@ static inline void apply_alternatives_module(void *start, size_t length) { }
  * containing commit 4e4d08cf7399b606 or c1baaddf8861).
  *
  * Alternatives with callbacks do not generate replacement instructions.
+ *
+ * Clang 22's integrated assembler (r584948/r584948b) evaluates these cross-section
+ * .org checks inconsistently: the location counter moves while symbols and relocations
+ * stay, so code ends up shifted against its own symbols (842 of 3001 objects in the
+ * j3y17lte bring-up build). The checks are only length assertions, so leave them out
+ * with clang (GCC builds keep them).
  */
+#ifdef CONFIG_CC_IS_CLANG
+#define ALTINSTR_LEN_CHECK ""
+#else
+#define ALTINSTR_LEN_CHECK						\
+	".org	. - (664b-663b) + (662b-661b)\n\t"			\
+	".org	. - (662b-661b) + (664b-663b)\n"
+#endif
+
 #define __ALTERNATIVE_CFG(oldinstr, newinstr, feature, cfg_enabled)	\
 	".if "__stringify(cfg_enabled)" == 1\n"				\
 	"661:\n\t"							\
@@ -78,8 +92,7 @@ static inline void apply_alternatives_module(void *start, size_t length) { }
 	newinstr "\n"							\
 	"664:\n\t"							\
 	".popsection\n\t"						\
-	".org	. - (664b-663b) + (662b-661b)\n\t"			\
-	".org	. - (662b-661b) + (664b-663b)\n"			\
+	ALTINSTR_LEN_CHECK						\
 	".endif\n"
 
 #define __ALTERNATIVE_CFG_CB(oldinstr, feature, cfg_enabled, cb)	\
@@ -103,6 +116,14 @@ static inline void apply_alternatives_module(void *start, size_t length) { }
 
 #include <asm/assembler.h>
 
+/* see ALTINSTR_LEN_CHECK above: no cross-section .org checks with clang */
+.macro altinstr_len_check
+#ifndef CONFIG_CC_IS_CLANG
+	.org	. - (664b-663b) + (662b-661b)
+	.org	. - (662b-661b) + (664b-663b)
+#endif
+.endm
+
 .macro altinstruction_entry orig_offset alt_offset feature orig_len alt_len
 	.word \orig_offset - .
 	.word \alt_offset - .
@@ -119,8 +140,8 @@ static inline void apply_alternatives_module(void *start, size_t length) { }
 	.popsection
 	.pushsection .altinstr_replacement, "ax"
 663:	\insn2
-664:	.org	. - (664b-663b) + (662b-661b)
-	.org	. - (662b-661b) + (664b-663b)
+664:
+	altinstr_len_check
 	.popsection
 	.endif
 .endm
@@ -191,8 +212,7 @@ static inline void apply_alternatives_module(void *start, size_t length) { }
  */
 .macro alternative_endif
 664:
-	.org	. - (664b-663b) + (662b-661b)
-	.org	. - (662b-661b) + (664b-663b)
+	altinstr_len_check
 	.if .Lasm_alt_mode==0
 	.popsection
 	.endif

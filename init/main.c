@@ -594,10 +594,10 @@ asmlinkage __visible void __init start_kernel(void)
 	J3M("P:memsz");
 	set_task_stack_end_magic(&init_task);
 	J3M("P:stkmg");
+	smp_setup_processor_id();	/* clears TPIDR_EL1: no per-cpu use (printk) before this */
+	J3M("P:cpuid");
 	printk(KERN_INFO "j3: first printk\n");
 	J3M("P:prtk1");
-	smp_setup_processor_id();
-	J3M("P:cpuid");
 	debug_objects_early_init();
 	J3M("P:dbgobj");
 

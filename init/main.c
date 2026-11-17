@@ -585,14 +585,24 @@ asmlinkage __visible void __init start_kernel(void)
 	char *after_dashes;
 
 #ifdef CONFIG_J3_BRINGUP
-	j3_phys_mark("P:skern");
+#define J3M(s) j3_phys_mark(s)
+#else
+#define J3M(s) do { } while (0)
 #endif
+	J3M("P:skern");
 	set_memsize_kernel_type(MEMSIZE_KERNEL_OTHERS);
+	J3M("P:memsz");
 	set_task_stack_end_magic(&init_task);
+	J3M("P:stkmg");
+	printk(KERN_INFO "j3: first printk\n");
+	J3M("P:prtk1");
 	smp_setup_processor_id();
+	J3M("P:cpuid");
 	debug_objects_early_init();
+	J3M("P:dbgobj");
 
 	cgroup_init_early();
+	J3M("P:cgrp");
 
 	local_irq_disable();
 	early_boot_irqs_disabled = true;
@@ -602,8 +612,11 @@ asmlinkage __visible void __init start_kernel(void)
 	 * enable them.
 	 */
 	boot_cpu_init();
+	J3M("P:bootcpu");
 	page_address_init();
+	J3M("P:pgaddr");
 	pr_notice("%s", linux_banner);
+	J3M("P:banner");
 	setup_arch(&command_line);
 	mm_init_cpumask(&init_mm);
 	setup_command_line(command_line);

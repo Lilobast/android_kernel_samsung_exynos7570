@@ -1,3 +1,4 @@
+#include <linux/of.h>
 #include <linux/types.h>
 #include <linux/kernel.h>
 #include <linux/platform_device.h>
@@ -330,7 +331,16 @@ static int __init exynos_acpm_dvfs_init(void)
 
 	return platform_driver_register(&samsung_acpm_dvfs_driver);
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_exynos_acpm_dvfs_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? exynos_acpm_dvfs_init() : 0;
+}
+fs_initcall(j3w_exynos_acpm_dvfs_init);
+#else
 fs_initcall(exynos_acpm_dvfs_init);
+#endif
 
 void __init exynos_acpm_set_device(void *dev)
 {

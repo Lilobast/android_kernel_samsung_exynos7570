@@ -1,3 +1,4 @@
+#include <linux/of.h>
 /*
  * exynos_acpm_tmu.c - ACPM TMU plugin interface
  *
@@ -319,4 +320,13 @@ static int __init exynos_acpm_tmu_init(void)
 
 	return acpm_ipc_request_channel(np, NULL, &acpm_tmu_ch_num, &acpm_tmu_size);
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_exynos_acpm_tmu_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? exynos_acpm_tmu_init() : 0;
+}
+fs_initcall(j3w_exynos_acpm_tmu_init);
+#else
 fs_initcall(exynos_acpm_tmu_init);
+#endif

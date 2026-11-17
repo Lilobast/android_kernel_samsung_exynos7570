@@ -1,3 +1,4 @@
+#include <linux/of.h>
 #include <soc/samsung/ect_parser.h>
 
 #include <asm/uaccess.h>
@@ -2201,7 +2202,16 @@ static int ect_dump_init(void)
 #endif
 	return 0;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_ect_dump_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? ect_dump_init() : 0;
+}
+late_initcall_sync(j3w_ect_dump_init);
+#else
 late_initcall_sync(ect_dump_init);
+#endif
 #endif
 
 /* API for external */

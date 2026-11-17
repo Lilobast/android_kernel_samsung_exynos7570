@@ -128,4 +128,13 @@ static int __init exynos_handler_init(void)
 
 	return init_fn(np);
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_exynos_handler_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? exynos_handler_init() : 0;
+}
+subsys_initcall(j3w_exynos_handler_init);
+#else
 subsys_initcall(exynos_handler_init);
+#endif

@@ -3,7 +3,8 @@
 # Milestone 1: only CPU/GIC/timer/memory exist in the j3 bring-up dts. The kernel panics on purpose
 # (rdinit points to a missing file) and j3-bringup resets into TWRP, where /proc/last_kmsg shows the log.
 CONFIG_LOCALVERSION="-j3-bringup"
-CONFIG_CMDLINE="earlycon=j3ram console=tty0 rdinit=/j3-no-init-on-purpose loglevel=8 ignore_loglevel panic=3"
+# sec_debug.base: overrides the bootloader's 0x4708e000 (inside the 3.18 snapshot area) with a dummy buffer
+CONFIG_CMDLINE="earlycon=j3ram console=tty0 rdinit=/j3-no-init-on-purpose loglevel=8 ignore_loglevel initcall_debug panic=3 sec_debug.base=0x100000@0x45100000"
 CONFIG_CMDLINE_EXTEND=y
 CONFIG_PANIC_TIMEOUT=3
 CONFIG_J3_BRINGUP=y
@@ -26,5 +27,8 @@ CONFIG_FRAMEBUFFER_CONSOLE=y
 # CONFIG_EXYNOS_DPU30 is not set
 # CONFIG_INPUT_TOUCHSCREEN is not set
 # CONFIG_LEDS_S2MU106_FLASH is not set
+# 850 TEEgris driver (tzdev): IW buffer registration fails on the 7570's older TEEgris, then the
+# secure world resets the SoC (SW_RST without a kernel restart). Port the 7570 version later.
+# CONFIG_TZDEV is not set
 # CONFIG_EXYNOS_ITMON is not set
 # CONFIG_EXYNOS_CORESIGHT is not set

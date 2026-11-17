@@ -1,3 +1,4 @@
+#include <linux/of.h>
 /*
  * On-time Migration Feature for Exynos Mobile Scheduler (EMS)
  *
@@ -656,4 +657,13 @@ skip_init:
 
 	return 0;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_init_ontime(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? init_ontime() : 0;
+}
+late_initcall(j3w_init_ontime);
+#else
 late_initcall(init_ontime);
+#endif

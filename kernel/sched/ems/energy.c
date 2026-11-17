@@ -1,3 +1,4 @@
+#include <linux/of.h>
 /*
  * Energy efficient cpu selection
  *
@@ -906,4 +907,13 @@ static int __init init_sched_energy_data(void)
 
 	return 0;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_init_sched_energy_data(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? init_sched_energy_data() : 0;
+}
+core_initcall(j3w_init_sched_energy_data);
+#else
 core_initcall(init_sched_energy_data);
+#endif

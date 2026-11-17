@@ -2099,7 +2099,16 @@ static int exynos_thermal_create_debugfs(void)
 #endif
 	return 0;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_exynos_thermal_create_debugfs(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? exynos_thermal_create_debugfs() : 0;
+}
+arch_initcall(j3w_exynos_thermal_create_debugfs);
+#else
 arch_initcall(exynos_thermal_create_debugfs);
+#endif
 
 #ifdef CONFIG_SEC_PM
 
@@ -2172,7 +2181,16 @@ err_create_sysfs:
 	return ret;
 }
 
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_exynos_tmu_sec_pm_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? exynos_tmu_sec_pm_init() : 0;
+}
+late_initcall(j3w_exynos_tmu_sec_pm_init);
+#else
 late_initcall(exynos_tmu_sec_pm_init);
+#endif
 #endif /* CONFIG_SEC_PM */
 
 MODULE_DESCRIPTION("EXYNOS TMU Driver");

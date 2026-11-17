@@ -66,6 +66,16 @@
 			reg = <0x0 0x46600000 0xc00000>;
 			no-map;
 		};
+		/*
+		 * Bring-up: the 4.19 (Exynos 850) sec_debug arms "upload mode on unexpected reset" in
+		 * this page at boot. The J3 bootloader's real magic page is 0x40000000 (above), so give
+		 * sec_debug a dummy page; resets then never end in upload mode. Its main buffer is
+		 * moved the same way with sec_debug.base=0x100000@0x45100000 on the cmdline.
+		 */
+		sec_debug_magic@45000000 {
+			compatible = "exynos,sec_debug_magic";
+			reg = <0x0 0x45000000 0x1000>;
+		};
 		tima@52800000 {
 			reg = <0x0 0x52800000 0x200000>;
 			no-map;
@@ -154,6 +164,11 @@
 		cpu_suspend = <0xC4000001>;
 		cpu_off = <0x84000002>;
 		cpu_on = <0xC4000003>;
+	};
+
+	chipid@10100000 {
+		compatible = "samsung,exynos7570-chipid";
+		reg = <0x0 0x10100000 0x100>;
 	};
 
 	gic: interrupt-controller@104e1000 {

@@ -994,4 +994,13 @@ edt_out:
 	dev_info(exynos_debug_desc.dev, "%s() ret=[0x%x]\n", __func__, ret);
 	return ret;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_exynos_debug_test_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? exynos_debug_test_init() : 0;
+}
+late_initcall(j3w_exynos_debug_test_init);
+#else
 late_initcall(exynos_debug_test_init);
+#endif

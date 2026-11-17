@@ -240,7 +240,16 @@ static int __init sec_map_rdx_bootdev_region(void)
 	mutex_unlock(&rdx_bootdev_mutex);
 	return 0;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_sec_map_rdx_bootdev_region(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? sec_map_rdx_bootdev_region() : 0;
+}
+arch_initcall_sync(j3w_sec_map_rdx_bootdev_region);
+#else
 arch_initcall_sync(sec_map_rdx_bootdev_region);
+#endif
 
 static int __init sec_dump_sink_init(void)
 {
@@ -269,5 +278,14 @@ static int __init sec_dump_sink_init(void)
 
 	return 0;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_sec_dump_sink_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? sec_dump_sink_init() : 0;
+}
+device_initcall(j3w_sec_dump_sink_init);
+#else
 device_initcall(sec_dump_sink_init);
+#endif
 

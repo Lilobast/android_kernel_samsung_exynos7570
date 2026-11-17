@@ -1,3 +1,4 @@
+#include <linux/of.h>
 /*
  * Copyright (c) 2013 Samsung Electronics Co., Ltd.
  *		http://www.samsung.com
@@ -198,4 +199,13 @@ static int __init dbg_snapshot_sysfs_init(void)
 
 	return ret;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_dbg_snapshot_sysfs_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? dbg_snapshot_sysfs_init() : 0;
+}
+late_initcall(j3w_dbg_snapshot_sysfs_init);
+#else
 late_initcall(dbg_snapshot_sysfs_init);
+#endif

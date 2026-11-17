@@ -863,4 +863,13 @@ static int __init exynos_acpm_ipc_init(void)
 {
 	return platform_driver_register(&samsung_acpm_ipc_driver);
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_exynos_acpm_ipc_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? exynos_acpm_ipc_init() : 0;
+}
+arch_initcall(j3w_exynos_acpm_ipc_init);
+#else
 arch_initcall(exynos_acpm_ipc_init);
+#endif

@@ -1,3 +1,4 @@
+#include <linux/of.h>
 /*
  * Copyright (c) 2017 Samsung Electronics Co., Ltd.
  *
@@ -587,4 +588,13 @@ static int __init log_late_initcall(void)
 	return 0;
 }
 
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_log_late_initcall(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? log_late_initcall() : 0;
+}
+late_initcall(j3w_log_late_initcall);
+#else
 late_initcall(log_late_initcall);
+#endif

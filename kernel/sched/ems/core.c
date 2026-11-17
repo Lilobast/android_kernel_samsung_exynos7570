@@ -1,3 +1,4 @@
+#include <linux/of.h>
 /*
  * Core Exynos Mobile Scheduler
  *
@@ -417,7 +418,16 @@ static int __init init_ems_core(void)
 
 	return 0;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_init_ems_core(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? init_ems_core() : 0;
+}
+core_initcall(j3w_init_ems_core);
+#else
 core_initcall(init_ems_core);
+#endif
 
 void __init init_ems(void)
 {

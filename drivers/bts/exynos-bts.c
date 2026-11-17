@@ -2600,4 +2600,13 @@ static int __init exynos_bts_init(void)
 
 	return 0;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_exynos_bts_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? exynos_bts_init() : 0;
+}
+arch_initcall(j3w_exynos_bts_init);
+#else
 arch_initcall(exynos_bts_init);
+#endif

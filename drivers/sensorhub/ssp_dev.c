@@ -1,3 +1,4 @@
+#include <linux/of.h>
 /*
  *  Copyright (C) 2015, Samsung Electronics Co. Ltd. All Rights Reserved.
  *
@@ -856,7 +857,16 @@ static void __exit ssp_exit(void)
 	platform_driver_unregister(&ssp_driver);
 }
 
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_ssp_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? ssp_init() : 0;
+}
+late_initcall(j3w_ssp_init);
+#else
 late_initcall(ssp_init);
+#endif
 module_exit(ssp_exit);
 MODULE_DESCRIPTION("Seamless Sensor Platform(SSP) dev driver");
 MODULE_AUTHOR("Samsung Electronics");

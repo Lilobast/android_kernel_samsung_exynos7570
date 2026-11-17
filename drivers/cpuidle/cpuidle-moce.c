@@ -1,3 +1,4 @@
+#include <linux/of.h>
 /*
  * Copyright (c) 2018 Hong Hyunji, Samsung Electronics Co., Ltd <hyunji.hong@samsung.com>
  *
@@ -497,4 +498,13 @@ static int __init exynos_moce_init(void)
 
 	return 0;
 }
-device_initcall(exynos_moce_init)
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_exynos_moce_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? exynos_moce_init() : 0;
+}
+device_initcall(j3w_exynos_moce_init);
+#else
+device_initcall(exynos_moce_init);
+#endif

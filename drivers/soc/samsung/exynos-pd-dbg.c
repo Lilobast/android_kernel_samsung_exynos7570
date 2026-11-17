@@ -1,3 +1,4 @@
+#include <linux/of.h>
 /*
  * Exynos PM domain debugfs support.
  *
@@ -331,4 +332,13 @@ static int __init exynos_pd_dbg_init(void)
 {
 	return platform_driver_register(&exynos_pd_dbg_drv);
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_exynos_pd_dbg_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? exynos_pd_dbg_init() : 0;
+}
+late_initcall(j3w_exynos_pd_dbg_init);
+#else
 late_initcall(exynos_pd_dbg_init);
+#endif

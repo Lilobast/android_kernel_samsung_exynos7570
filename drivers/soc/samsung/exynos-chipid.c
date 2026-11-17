@@ -76,6 +76,9 @@ static const char * __init product_id_to_name(unsigned int product_id)
 	case EXYNOS5800_SOC_ID:
 		soc_name = "EXYNOS5800";
 		break;
+	case EXYNOS7570_SOC_ID:
+		soc_name = "EXYNOS7570";
+		break;
 	case EXYNOS7872_SOC_ID:
 		soc_name = "EXYNOS7872";
 		break;
@@ -144,6 +147,11 @@ static const struct of_device_id of_exynos_chipid_ids[] = {
 	{
 		.compatible	= "samsung,exynos8895-chipid",
 		.data		= &drv_data_exynos8895,
+	},
+	{
+		/* same old-style layout as the 8890: unique id at 0x14, revision in the product id */
+		.compatible	= "samsung,exynos7570-chipid",
+		.data		= &drv_data_exynos8890,
 	},
 	{
 		.compatible	= "samsung,exynos7872-chipid",

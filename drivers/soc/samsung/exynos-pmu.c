@@ -1,3 +1,4 @@
+#include <linux/of.h>
 /*
  * Copyright (c) 2015 Samsung Electronics Co., Ltd.
  *		http://www.samsung.com/
@@ -285,4 +286,13 @@ int __init exynos_pmu_init(void)
 {
 	return platform_driver_register(&exynos_pmu_driver);
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_exynos_pmu_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? exynos_pmu_init() : 0;
+}
+subsys_initcall(j3w_exynos_pmu_init);
+#else
 subsys_initcall(exynos_pmu_init);
+#endif

@@ -598,6 +598,9 @@ static __init int exynos_pm_drvinit(void)
 #if defined(CONFIG_SEC_FACTORY)
 	struct device *dev;
 #endif
+	if (!of_machine_is_compatible("samsung,exynos850"))
+		return 0;	/* 850 PMU/ECT layout only (not on the 7570 j3y17lte) */
+
 
 	pm_info = kzalloc(sizeof(struct exynos_pm_info), GFP_KERNEL);
 	if (pm_info == NULL) {

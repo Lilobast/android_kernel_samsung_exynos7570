@@ -1125,7 +1125,16 @@ static int __init exynos_dm_init(void)
 {
 	return platform_driver_register(&exynos_dm_driver);
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_exynos_dm_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? exynos_dm_init() : 0;
+}
+subsys_initcall(j3w_exynos_dm_init);
+#else
 subsys_initcall(exynos_dm_init);
+#endif
 
 static void __exit exynos_dm_exit(void)
 {

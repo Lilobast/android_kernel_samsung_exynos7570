@@ -163,7 +163,16 @@ static int __init usi_v2_init(void)
 
 	return ret;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_usi_v2_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? usi_v2_init() : 0;
+}
+arch_initcall(j3w_usi_v2_init);
+#else
 arch_initcall(usi_v2_init);
+#endif
 
 static void __exit usi_v2_exit(void)
 {

@@ -3067,4 +3067,13 @@ static int __init emstune_init(void)
 
 	return 0;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_emstune_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? emstune_init() : 0;
+}
+late_initcall(j3w_emstune_init);
+#else
 late_initcall(emstune_init);
+#endif

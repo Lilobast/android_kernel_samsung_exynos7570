@@ -1,3 +1,4 @@
+#include <linux/of.h>
 /*
  * Multi-purpose Load tracker
  *
@@ -1509,7 +1510,16 @@ static int __init init_part_sysfs(void)
 
 	return 0;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_init_part_sysfs(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? init_part_sysfs() : 0;
+}
+late_initcall(j3w_init_part_sysfs);
+#else
 late_initcall(init_part_sysfs);
+#endif
 
 static int __init parse_part(void)
 {
@@ -1548,7 +1558,16 @@ skip_parse:
 
 	return 0;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_parse_part(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? parse_part() : 0;
+}
+core_initcall(j3w_parse_part);
+#else
 core_initcall(parse_part);
+#endif
 
 void __init init_part(void)
 {

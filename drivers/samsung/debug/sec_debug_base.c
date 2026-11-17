@@ -861,6 +861,12 @@ static int __init secdbg_base_nocache_remap(void)
 	secdbg_base_rmem_virt = __set_mem_as_nocache(secdbg_base_rmem_phys, secdbg_base_rmem_size, 1);
 	sdn = (struct sec_debug_next *)__set_mem_as_nocache(secdbg_sdn_phys, secdbg_sdn_size, 0);
 
+	if (!secdbg_base_rmem_virt) {
+		/* no sec_debug reserved memory in the DT (e.g. j3y17lte bring-up): nothing to set up */
+		pr_err("%s: no sec_debug base memory, skipped\n", __func__);
+		return 0;
+	}
+
 	secdbg_base_next_init();
 	secdbg_base_set_upload_magic(UPLOAD_MAGIC_PANIC, NULL);
 	register_reboot_notifier(&nb_reboot_block);

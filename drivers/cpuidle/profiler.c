@@ -1,3 +1,4 @@
+#include <linux/of.h>
 /*
  * Copyright (c) 2018 Park Bumgyu, Samsung Electronics Co., Ltd <bumgyu.park@samsung.com>
  *
@@ -682,4 +683,13 @@ static int __init cpuidle_profile_init(void)
 
 	return ret;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_cpuidle_profile_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? cpuidle_profile_init() : 0;
+}
+late_initcall(j3w_cpuidle_profile_init);
+#else
 late_initcall(cpuidle_profile_init);
+#endif

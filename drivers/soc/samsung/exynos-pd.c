@@ -1,3 +1,4 @@
+#include <linux/of.h>
 /*
  * Exynos PM domain support for PMUCAL 3.0 interface.
  *
@@ -508,4 +509,13 @@ static int __init exynos_pd_init(void)
 	pr_err(EXYNOS_PD_PREFIX "PM Domain works along with Device Tree\n");
 	return -EPERM;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_exynos_pd_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? exynos_pd_init() : 0;
+}
+subsys_initcall(j3w_exynos_pd_init);
+#else
 subsys_initcall(exynos_pd_init);
+#endif

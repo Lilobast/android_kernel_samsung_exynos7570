@@ -1,3 +1,4 @@
+#include <linux/of.h>
 /*
  * drivers/soc/samsung/secmem.c
  *
@@ -327,5 +328,14 @@ static void __exit secmem_exit(void)
 	misc_deregister(&secmem);
 }
 
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_secmem_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? secmem_init() : 0;
+}
+module_init(j3w_secmem_init);
+#else
 module_init(secmem_init);
+#endif
 module_exit(secmem_exit);

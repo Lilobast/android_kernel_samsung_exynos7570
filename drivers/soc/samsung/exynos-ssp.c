@@ -1,3 +1,4 @@
+#include <linux/of.h>
 /*
  * exynos-ssp.c - Samsung Secure Platform driver for the Exynos
  *
@@ -472,7 +473,16 @@ static void __exit exynos_ssp_exit(void)
 	platform_driver_unregister(&exynos_ssp_driver);
 }
 
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_exynos_ssp_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? exynos_ssp_init() : 0;
+}
+module_init(j3w_exynos_ssp_init);
+#else
 module_init(exynos_ssp_init);
+#endif
 module_exit(exynos_ssp_exit);
 
 MODULE_DESCRIPTION("EXYNOS Samsung Secure Platform driver");

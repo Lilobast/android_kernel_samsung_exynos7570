@@ -1,3 +1,4 @@
+#include <linux/of.h>
 /*
  * Load balance - Exynos Mobile Scheduler
  *
@@ -463,7 +464,16 @@ out:
 	pr_err("LBT(%s): failed to create sysfs node\n", __func__);
 	return -EINVAL;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_lbt_sysfs_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? lbt_sysfs_init() : 0;
+}
+late_initcall(j3w_lbt_sysfs_init);
+#else
 late_initcall(lbt_sysfs_init);
+#endif
 
 /****************************************************************/
 /*			Initialization				*/

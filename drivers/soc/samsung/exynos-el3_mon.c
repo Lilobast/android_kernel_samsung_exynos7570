@@ -1,3 +1,4 @@
+#include <linux/of.h>
 /*
  * Copyright (c) 2015 Samsung Electronics Co., Ltd.
  *	      http://www.samsung.com/
@@ -85,7 +86,16 @@ static int __init exynos_protect_kernel_text(void)
 
 	return 0;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_exynos_protect_kernel_text(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? exynos_protect_kernel_text() : 0;
+}
+core_initcall(j3w_exynos_protect_kernel_text);
+#else
 core_initcall(exynos_protect_kernel_text);
+#endif
 #endif
 
 static int  __init exynos_set_debug_mem(void)
@@ -119,7 +129,16 @@ static int  __init exynos_set_debug_mem(void)
 
 	return 0;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_exynos_set_debug_mem(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? exynos_set_debug_mem() : 0;
+}
+late_initcall(j3w_exynos_set_debug_mem);
+#else
 late_initcall(exynos_set_debug_mem);
+#endif
 
 static void exynos_smart_exception_handler(unsigned int id,
 				unsigned long elr, unsigned long esr,
@@ -205,7 +224,16 @@ static int  __init exynos_set_seh_address(void)
 
 	return 0;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_exynos_set_seh_address(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? exynos_set_seh_address() : 0;
+}
+arch_initcall(j3w_exynos_set_seh_address);
+#else
 arch_initcall(exynos_set_seh_address);
+#endif
 
 int exynos_pd_tz_save(unsigned int addr)
 {

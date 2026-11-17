@@ -424,7 +424,16 @@ static void __exit exynos_tzasc_exit(void)
 	platform_driver_unregister(&exynos_tzasc_driver);
 }
 
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_exynos_tzasc_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? exynos_tzasc_init() : 0;
+}
+core_initcall(j3w_exynos_tzasc_init);
+#else
 core_initcall(exynos_tzasc_init);
+#endif
 module_exit(exynos_tzasc_exit);
 
 MODULE_DESCRIPTION("Exynos TrustZone Address Controller(TZASC) driver");

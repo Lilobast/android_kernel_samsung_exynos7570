@@ -108,6 +108,12 @@ static void __init secdbg_comm_init_buf(void)
 	auto_comment_buf = (char *)phys_to_virt(secdbg_base_get_buf_base(SDN_MAP_AUTO_COMMENT));
 	auto_comment_info = (struct sec_debug_auto_comment *)secdbg_base_get_debug_base(SDN_MAP_AUTO_COMMENT);
 
+	if (!auto_comment_info) {
+		/* no sec_debug_next map from the bootloader (e.g. j3y17lte): no auto comment */
+		pr_err("%s: no auto comment buffer, skipped\n", __func__);
+		return;
+	}
+
 	memset(auto_comment_info, 0, sizeof(struct sec_debug_auto_comment));
 
 	register_set_auto_comm_buf(secdbg_comm_print_log);

@@ -1051,5 +1051,14 @@ static int __init sec_log_late_init(void)
 	proc_set_size(entry, item->entry.size);
 	return 0;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_sec_log_late_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? sec_log_late_init() : 0;
+}
+late_initcall(j3w_sec_log_late_init);
+#else
 late_initcall(sec_log_late_init);
+#endif
 #endif /* CONFIG_SEC_PM_DEBUG */

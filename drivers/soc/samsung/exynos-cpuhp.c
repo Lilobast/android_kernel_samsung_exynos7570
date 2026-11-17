@@ -1,3 +1,4 @@
+#include <linux/of.h>
 /*
  * Copyright (c) 2018 Samsung Electronics Co., Ltd.
  *
@@ -638,4 +639,13 @@ static int __init cpuhp_init(void)
 
 	return 0;
 }
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_cpuhp_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? cpuhp_init() : 0;
+}
+arch_initcall(j3w_cpuhp_init);
+#else
 arch_initcall(cpuhp_init);
+#endif

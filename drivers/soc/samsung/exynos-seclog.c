@@ -347,7 +347,16 @@ static void __exit exynos_seclog_exit(void)
 	platform_driver_unregister(&exynos_seclog_driver);
 }
 
+#ifdef CONFIG_J3_BRINGUP
+/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+static int __init j3w_exynos_seclog_init(void)
+{
+	return of_machine_is_compatible("samsung,exynos850") ? exynos_seclog_init() : 0;
+}
+module_init(j3w_exynos_seclog_init);
+#else
 module_init(exynos_seclog_init);
+#endif
 module_exit(exynos_seclog_exit);
 
 MODULE_DESCRIPTION("Exynos Secure log printing driver");

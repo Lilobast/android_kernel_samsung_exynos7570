@@ -357,5 +357,6 @@ extern const struct samsung_pinctrl_of_match_data exynos9630_of_data;
 extern const struct samsung_pinctrl_of_match_data exynos9820_of_data;
 extern const struct samsung_pinctrl_of_match_data exynos9830_of_data;
 extern const struct samsung_pinctrl_of_match_data exynos3830_of_data;
+extern const struct samsung_pinctrl_of_match_data exynos7570_of_data;
 
 #endif /* __PINCTRL_SAMSUNG_H */

@@ -785,3 +785,111 @@ const struct samsung_pinctrl_of_match_data exynos3830_of_data __initconst = {
 	.ctrl		= exynos3830_pin_ctrl,
 	.num_ctrl	= ARRAY_SIZE(exynos3830_pin_ctrl),
 };
+
+/*
+ * Exynos 7570 (ported from the 3.18 vendor tree).
+ * bank_type_4: non-alive, 3-bit DRV; bank_type_5: alive, 3-bit DRV.
+ * EINT filter registers are 8 bytes per bank: fltcon = 2 * eint_offset.
+ * etc0/etc1/gpq0 had eint_offset 0 (overlapping gpa0) in 3.18 and are
+ * not wakeup sources on the J3, so they are registered as EINTN here.
+ */
+static const struct samsung_pin_bank_type exynos7570_bank_type_4 = {
+	.fld_width = { 4, 1, 2, 3, 2, 2, },
+	.reg_offset = { 0x00, 0x04, 0x08, 0x0c, 0x10, 0x14, },
+};
+
+static const struct samsung_pin_bank_type exynos7570_bank_type_5 = {
+	.fld_width = { 4, 1, 2, 3, },
+	.reg_offset = { 0x00, 0x04, 0x08, 0x0c, },
+};
+
+#define E7570G(pins, reg, id, offs) \
+	EXYNOS9_PIN_BANK_EINTG(exynos7570_bank_type_4, pins, reg, id, offs, 2 * (offs))
+#define E7570W(pins, reg, id, offs) \
+	EXYNOS9_PIN_BANK_EINTW(exynos7570_bank_type_5, pins, reg, id, offs, 2 * (offs))
+
+/* ALIVE */
+static const struct samsung_pin_bank_data exynos7570_pin_banks0[] __initconst = {
+	EXYNOS8_PIN_BANK_EINTN(exynos7570_bank_type_5, 7, 0x000, "etc0"),
+	EXYNOS8_PIN_BANK_EINTN(exynos7570_bank_type_5, 3, 0x020, "etc1"),
+	E7570W(8, 0x040, "gpa0", 0x00),
+	E7570W(8, 0x060, "gpa1", 0x04),
+	E7570W(8, 0x080, "gpa2", 0x08),
+	EXYNOS8_PIN_BANK_EINTN(exynos7570_bank_type_5, 1, 0x0a0, "gpq0"),
+};
+
+/* DISPAUD */
+static const struct samsung_pin_bank_data exynos7570_pin_banks1[] __initconst = {
+	E7570G(7, 0x000, "gpz1", 0x00),
+};
+
+/* EsE */
+static const struct samsung_pin_bank_data exynos7570_pin_banks2[] __initconst = {
+	E7570G(5, 0x000, "gpc7", 0x00),
+};
+
+/* FSYS */
+static const struct samsung_pin_bank_data exynos7570_pin_banks3[] __initconst = {
+	E7570G(3, 0x000, "gpr0", 0x00),
+	E7570G(8, 0x020, "gpr1", 0x04),
+	E7570G(6, 0x040, "gpr4", 0x08),
+};
+
+/* MIF */
+static const struct samsung_pin_bank_data exynos7570_pin_banks4[] __initconst = {
+	E7570G(1, 0x000, "gpm0", 0x00),
+};
+
+/* NFC */
+static const struct samsung_pin_bank_data exynos7570_pin_banks5[] __initconst = {
+	E7570G(4, 0x000, "gpc2", 0x00),
+};
+
+/* TOP */
+static const struct samsung_pin_bank_data exynos7570_pin_banks6[] __initconst = {
+	E7570G(3, 0x000, "gpc0", 0x00),
+	E7570G(4, 0x020, "gpc1", 0x04),
+	E7570G(4, 0x040, "gpc4", 0x08),
+	E7570G(7, 0x060, "gpd1", 0x0c),
+	E7570G(3, 0x080, "gpe0", 0x10),
+	E7570G(4, 0x0a0, "gpf0", 0x14),
+	E7570G(2, 0x0c0, "gpf1", 0x18),
+	E7570G(4, 0x0e0, "gpf3", 0x1c),
+};
+
+/* TOUCH */
+static const struct samsung_pin_bank_data exynos7570_pin_banks7[] __initconst = {
+	E7570G(3, 0x000, "gpc3", 0x00),
+	E7570G(1, 0x020, "gpd2", 0x04),
+};
+
+#define E7570_CTRL(n, gpio, wkup) {					\
+		.pin_banks	= exynos7570_pin_banks##n,		\
+		.nr_banks	= ARRAY_SIZE(exynos7570_pin_banks##n),	\
+		.eint_gpio_init = gpio,					\
+		.eint_wkup_init = wkup,					\
+		.suspend	= exynos_pinctrl_suspend,		\
+		.resume		= exynos_pinctrl_resume,		\
+	}
+
+static const struct samsung_pin_ctrl exynos7570_pin_ctrl[] __initconst = {
+	/* ALIVE has no EINTG banks; its SPI 0 is gpa0-0's wakeup irq */
+	E7570_CTRL(0, NULL, exynos_eint_wkup_init),
+	/* DISPAUD: no gpio eint init in 3.18 either (block may be off) */
+	{
+		.pin_banks	= exynos7570_pin_banks1,
+		.nr_banks	= ARRAY_SIZE(exynos7570_pin_banks1),
+	},
+	/* EsE may be secure-world owned: leave its EINT alone */
+	E7570_CTRL(2, NULL, NULL),
+	E7570_CTRL(3, exynos_eint_gpio_init, NULL),
+	E7570_CTRL(4, exynos_eint_gpio_init, NULL),
+	E7570_CTRL(5, exynos_eint_gpio_init, NULL),
+	E7570_CTRL(6, exynos_eint_gpio_init, NULL),
+	E7570_CTRL(7, exynos_eint_gpio_init, NULL),
+};
+
+const struct samsung_pinctrl_of_match_data exynos7570_of_data __initconst = {
+	.ctrl		= exynos7570_pin_ctrl,
+	.num_ctrl	= ARRAY_SIZE(exynos7570_pin_ctrl),
+};

@@ -104,3 +104,9 @@ config SIDO_OVP
 	  we use this feature to be distinguish MUIC operation
 	  for SISO/SIDO OVP circuit design.
 
+config MUIC_SM5504
+	bool "SM5504 MUIC (Galaxy J3 2017)"
+	depends on USE_MUIC && I2C
+	help
+	  Silicon Mitus SM5504 micro-USB interface controller: cable type
+	  detection (USB/CDP/TA/JIG/OTG), from the 3.18 tree.

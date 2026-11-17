@@ -6,7 +6,50 @@
  */
 #include <dt-bindings/battery/sec-battery.h>
 
+&pinctrl_0 {
+	muic_irq: muic-irq {
+		samsung,pins = "gpa1-1";
+		samsung,pin-pud = <0>;
+		samsung,pin-drv = <0>;
+	};
+};
+
 / {
+	/* AP ADC (exynos7570-rev01.dtsi): ch1 battery thermistor, ch5 in-battery voltage, ch2 earjack */
+	exynos_adc: adc@10550000 {
+		compatible = "samsung,exynos-adc-v3";
+		reg = <0x0 0x10550000 0x1000>;
+		interrupts = <0 395 4>;
+		#io-channel-cells = <1>;
+		io-channel-ranges;
+		clocks = <&clock 10>;		/* mif_adcif */
+		clock-names = "gate_adcif";
+	};
+
+	/* I2C_MUIC (3.18 i2c_1) with the SM5504 micro-USB switch */
+	i2c_1: i2c@13880000 {
+		compatible = "samsung,s3c2440-i2c";
+		reg = <0x0 0x13880000 0x100>;
+		interrupts = <0 429 4>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&i2c1_bus>;
+		clocks = <&clock 312>, <&clock 312>;	/* peri_i2c_muic */
+		clock-names = "rate_i2c", "gate_i2c";
+		samsung,i2c-sda-delay = <100>;
+		samsung,i2c-max-bus-freq = <100000>;
+		status = "okay";
+
+		sm5504@14 {
+			compatible = "sm5504,i2c";
+			reg = <0x14>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&muic_irq>;
+			sm5504,irq-gpio = <&gpa1 1 0>;
+		};
+	};
+
 	s2mpu06-fuelgauge {
 		status = "disable";
 		compatible = "samsung,s2mpu06-fuelgauge";
@@ -149,7 +192,7 @@
 
 		battery,chip_vendor = "LSI";
 
-		battery,temp_adc_type = <SEC_BATTERY_ADC_TYPE_NONE>;	/* bring-up: no exynos ADC driver yet */
+		battery,temp_adc_type = <SEC_BATTERY_ADC_TYPE_AP>;
 
 		battery,polling_time = <10 30 30 30 3600>;
 
@@ -161,7 +204,7 @@
 
 
 		battery,wireless_cc_cv = <86>;
-		/* battery,inbat_voltage: needs the AP ADC (ch5) */
+		battery,inbat_voltage = <1>;
 
 		battery,inbat_voltage_table_adc = <
 						2789 2781 2764 2747 2737 2706 2698 2678 2656 2627
@@ -192,9 +235,9 @@
 		battery,check_adc_max = <1440>;
 		battery,check_adc_min = <0>;
 
-		battery,thermal_source = <SEC_BATTERY_THERMAL_SOURCE_NONE>;	/* TODO: ADC (3.18: AP ADC ch1) */
+		battery,thermal_source = <SEC_BATTERY_THERMAL_SOURCE_ADC>;
 
-		battery,temp_check_type = <SEC_BATTERY_TEMP_CHECK_NONE>;	/* TODO with the ADC */
+		battery,temp_check_type = <SEC_BATTERY_TEMP_CHECK_TEMP>;
 		battery,temp_check_count = <1>;
 		battery,temp_highlimit_threshold_normal = <800>;
 		battery,temp_highlimit_recovery_normal = <750>;
@@ -270,6 +313,11 @@
 		battery,swelling_block_time = <600>;
 
 		battery,charging_by_single;
+
+		io-channels = <&exynos_adc 1>, <&exynos_adc 5>;
+		io-channel-names = "adc-temp", "adc-in-bat";
+		#io-channel-cells = <2>;
+		io-channel-ranges;
 
 		/* cycle, chg_float_voltage, recharge_condition_vcell, full_condition_vcell, full_condition_soc */
 		battery,age_data = <0 4350 4250 4250 93	/*4.35*/

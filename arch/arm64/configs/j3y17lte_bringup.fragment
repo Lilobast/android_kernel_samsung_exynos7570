@@ -82,3 +82,5 @@ CONFIG_RTC_DRV_S2MP=y
 # S2MPU06 charger + fuel gauge on the 4.19 sec_battery framework
 CONFIG_CHARGER_S2MPU06=y
 CONFIG_FUELGAUGE_S2MPU06=y
+# J3 cable detection: SM5504 MUIC on I2C_MUIC (the A21s S2MU106 MUIC is not on this board)
+CONFIG_MUIC_SM5504=y

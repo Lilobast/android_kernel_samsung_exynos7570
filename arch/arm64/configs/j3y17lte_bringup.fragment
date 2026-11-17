@@ -5,7 +5,7 @@
 # panic or after j3_timeout seconds, where /proc/last_kmsg shows the log.
 CONFIG_LOCALVERSION="-j3-bringup"
 # sec_debug.base: overrides the bootloader's 0x4708e000 (inside the 3.18 snapshot area) with a dummy buffer
-CONFIG_CMDLINE="earlycon=j3ram console=tty0 console=ttyGS0,115200 loglevel=8 ignore_loglevel initcall_debug panic=3 sec_debug.base=0x100000@0x45100000 androidboot.selinux=permissive"
+CONFIG_CMDLINE="earlycon=j3ram clk_ignore_unused console=tty0 console=ttyGS0,115200 loglevel=8 ignore_loglevel initcall_debug panic=3 sec_debug.base=0x100000@0x45100000 androidboot.selinux=permissive"
 CONFIG_CMDLINE_EXTEND=y
 CONFIG_PANIC_TIMEOUT=3
 CONFIG_J3_BRINGUP=y
@@ -37,3 +37,35 @@ CONFIG_FRAMEBUFFER_CONSOLE=y
 # The 18.1 test userspace drives USB through the 3.18 android_usb gadget, which 4.19 does not have.
 CONFIG_USB_G_SERIAL=y
 CONFIG_U_SERIAL_CONSOLE=y
+# milestone 3: the real SoC: Exynos 7570 with pwrcal instead of the Exynos 850 (3830) layer
+# CONFIG_SOC_EXYNOS3830 is not set
+CONFIG_SOC_EXYNOS7570=y
+CONFIG_PWRCAL=y
+CONFIG_PMUCAL_MOD=y
+# Exynos 850 cpufreq/devfreq (cal-if DFS); the 7570 has its own (exynos-sc-cpufreq), ported later
+# CONFIG_ARM_EXYNOS_ACME is not set
+# CONFIG_ARM_EXYNOS_DEVFREQ is not set
+# Exynos 850 modem (S5000AP cpif), GNSS and perf helpers: the 7570 has SS310AP/modem_v1 and its own GNSS, ported later
+# CONFIG_EXYNOS_MODEM_IF is not set
+# CONFIG_EXYNOS_GNSS_IF is not set
+# CONFIG_EXYNOS_CPU_PERF is not set
+# Exynos 850 thermal (TMU v2 register layout) and context hub; 7570 thermal ported later
+# CONFIG_EXYNOS_THERMAL_V2 is not set
+# CONFIG_NANOHUB is not set
+# Exynos 850 Mali (Bifrost/Valhall r38p1, exynos frontend); the T720 needs Midgard r28p0, ported later
+# CONFIG_MALI_MIDGARD is not set
+# CONFIG_GPU_THERMAL is not set
+# more Exynos 850-only parts (sensor hub, bus QoS, boot stats from 850 cpufreq/TMU, 850 cpuidle, SSP)
+# CONFIG_SENSORS_SSP is not set
+# CONFIG_EXYNOS_BTS is not set
+# CONFIG_SEC_BOOTSTAT is not set
+# CONFIG_ARM64_EXYNOS_CPUIDLE is not set
+# CONFIG_EXYNOS_SSP is not set
+# A21s sensor-hub sub-drivers, grip sensor and fingerprint (the J3 has K2HH/GP2AP070S, no grip/FP)
+# CONFIG_SENSORS_SSP_A21S is not set
+# CONFIG_SENSORS_SSP_PROXIMITY is not set
+# CONFIG_SENSORS_SSP_MAGNETIC is not set
+# CONFIG_SENSORS_SSP_GYROSCOPE is not set
+# CONFIG_SENSORS_SSP_ACCELOMETER is not set
+# CONFIG_SENSORS_ISG5320A is not set
+# CONFIG_SENSORS_FINGERPRINT is not set

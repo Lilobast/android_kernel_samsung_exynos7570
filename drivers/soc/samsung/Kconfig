@@ -45,8 +45,20 @@ config EXYNOS_BCM_DBG_DUMP
 	help
 	  Enable exynos-bcm_dbg dump support
 
+config PWRCAL
+	bool "Exynos power/clock CAL (pwrcal, Exynos 7570)"
+	help
+	  The 3.18 Samsung pwrcal library for the Exynos 7570 (j3y17lte): CMU, PLL, DFS, power
+	  domains. Provides the cal_* API that cal-if provides on newer SoCs.
+
+config PMUCAL_MOD
+	bool "pwrcal PMU CAL modules"
+	depends on PWRCAL
+	default y
+
 config CAL_IF
 	bool "Exynos Chip Abstraction Layer Interface"
+	depends on !PWRCAL
 	help
 	  Support CMU CAL for Exynos SoC.
 

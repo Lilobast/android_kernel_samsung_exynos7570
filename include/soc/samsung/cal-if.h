@@ -3,6 +3,7 @@
 
 #ifdef CONFIG_PWRCAL
 #include "../../../drivers/soc/samsung/pwrcal/pwrcal.h"
+#include "../../../drivers/soc/samsung/pwrcal/pmucal_mod/pmucal_system.h"	/* enum sys_powerdown */
 
 static inline int cal_qch_init(unsigned int vclkid, unsigned int use_qch)
 {
@@ -10,6 +11,12 @@ static inline int cal_qch_init(unsigned int vclkid, unsigned int use_qch)
 }
 
 static inline int cal_if_init(void)
+{
+	return 0;
+}
+
+/* pwrcal (Exynos 7570) switches power domains directly, no secure-world (SMC) domains */
+static inline int cal_pd_set_smc_id(unsigned int id, int need_smc)
 {
 	return 0;
 }

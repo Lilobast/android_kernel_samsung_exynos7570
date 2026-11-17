@@ -6,6 +6,7 @@
  * j3y17lte_common.dtsi) and from the running TWRP kernel (/proc/iomem, cmdline).
  */
 /dts-v1/;
+#include <dt-bindings/clock/exynos7570.h>
 
 / {
 	model = "Samsung Galaxy J3 2017 (j3y17lte) bring-up";
@@ -56,7 +57,7 @@
 	clk_mmc0_ciu: clock-mmc0-ciu {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
-		clock-frequency = <698750000>;
+		clock-frequency = <349375000>;	/* sclk_mmc0 as set by S-Boot, read through pwrcal (m34) */
 		clock-output-names = "j3_mmc0_ciu";
 	};
 
@@ -87,14 +88,15 @@
 	usbdrd_phy0: phy@135c0000 {
 		compatible = "samsung,exynos-usbdrd-phy";
 		reg = <0x0 0x135c0000 0x100>;
-		clocks = <&clk_usb_pll>, <&clk_usb_bus>;
-		clock-names = "usb_pll", "aclk";
+		/* real CMU clocks (3.18 dts): wpll_usb, fsys_usb20drd, usb20drd_phyclock_user mux */
+		clocks = <&clock 530>, <&clock 512>, <&clock 520>;
+		clock-names = "usb_pll", "aclk", "phyumux";
 		samsung,pmu-syscon = <&pmu_system_controller>;
 		pmu_offset = <0x704>;		/* EXYNOS_USBDEV_PHY_CONTROL */
 		pmu_offset_dp = <0x704>;
 		pmu_mask = <0x2>;		/* EXYNOS_USB2PHY_ENABLE */
 		phy_version = <0x210>;
-		phyclk_mux = "none";
+		phyclk_mux = "phyumux";
 		phy_refclk = "usb_pll";
 		has_other_phy = <0>;
 		has_combo_phy = <0>;
@@ -118,7 +120,7 @@
 	udc: usb@13600000 {
 		compatible = "samsung,exynos-dwusb";
 		reg = <0x0 0x13600000 0x10000>;
-		clocks = <&clk_usb_bus>, <&clk_usb_bus>;
+		clocks = <&clock 512>, <&clock 512>;	/* fsys_usb20drd */
 		clock-names = "aclk", "sclk";
 		#address-cells = <2>;
 		#size-cells = <1>;
@@ -239,10 +241,6 @@
 			reg = <0x0 0x79C00000 0x3800000>;
 			no-map;
 		};
-		ect@7e0fa000 {
-			reg = <0x0 0x7E0FA000 0x6000>;
-			no-map;
-		};
 		gnss_if@7e100000 {
 			reg = <0x0 0x7E100000 0x200000>;
 			no-map;
@@ -300,9 +298,13 @@
 		interrupts = <0 245 4>;
 		#address-cells = <1>;
 		#size-cells = <0>;
-		clocks = <&clk_mmc0_biu>, <&clk_mmc0_ciu>, <&clk_mmc0_ciu>;
+		/*
+		 * Real CMU gates (biu = fsys_mmc0, ciu_gate = fsys_sclk_mmc0) so the clocks are really on;
+		 * the rate comes from a fixed clock at the measured sclk_mmc0 rate (349.375 MHz, pwrcal).
+		 * Using the pwrcal vclk as "ciu" reads back 0 in dw_mmc (m33, m35, m36): TODO with HS200/DDR.
+		 */
+		clocks = <&clock 513>, <&clk_mmc0_ciu>, <&clock 515>;
 		clock-names = "biu", "ciu", "ciu_gate";
-		clock-frequency = <698750000>;
 		bus-width = <8>;
 		non-removable;
 		broken-cd;
@@ -329,6 +331,26 @@
 		num-ref-clks = <12>;
 		ciu_clkin = <25 43 43 25 43 87 175 43 43 175 175 175>;
 		status = "okay";
+	};
+
+	/* ECT (clock/voltage tables) for pwrcal; setup.c memblock_reserve()s and maps it (no no-map!) */
+	ect {
+		parameter_address = <0x7E0FA000>;
+		parameter_size = <0x6000>;
+	};
+
+	fixed-rate-clocks {
+		oscclk {
+			compatible = "samsung,exynos7570-oscclk";
+			clock-frequency = <26000000>;
+		};
+	};
+
+	/* Exynos 7570 CMU through pwrcal (drivers/clk/samsung/clk-exynos7570.c) */
+	clock: clock-controller@10460000 {
+		compatible = "samsung,exynos7570-clock";
+		reg = <0x0 0x10460000 0x1000>;
+		#clock-cells = <1>;
 	};
 
 	chipid@10100000 {

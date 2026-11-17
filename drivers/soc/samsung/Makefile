@@ -3,6 +3,7 @@ obj-$(CONFIG_ARCH_EXYNOS)       += exynos-el3_mon.o
 obj-$(CONFIG_ARCH_EXYNOS)       += exynos-smc.o
 # CAL
 obj-$(CONFIG_CAL_IF)		+= cal-if/
+obj-$(CONFIG_PWRCAL)		+= pwrcal/
 obj-$(CONFIG_EXYNOS_PD)        += exynos-pd.o exynos-pd-dbg.o
 
 obj-$(CONFIG_ECT)		+= ect_parser.o

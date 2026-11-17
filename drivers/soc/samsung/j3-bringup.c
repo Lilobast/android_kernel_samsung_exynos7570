@@ -18,6 +18,8 @@
  * 3.18 driver: header at ess_setup, log_kernel ring at ess_setup + 2 MiB (2 MiB),
  * u32 physical write pointer at header + 0x200, magic at the ring end on wrap.
  */
+#include <linux/clk.h>
+#include <linux/clk-provider.h>
 #include <linux/console.h>
 #include <linux/delay.h>
 #include <linux/init.h>
@@ -370,8 +372,32 @@ static void j3_usb_kick_fn(struct work_struct *w)
 }
 static DECLARE_DELAYED_WORK(j3_usb_kick, j3_usb_kick_fn);
 
+/* Bring-up: what the 7570 clock driver (pwrcal) reports for the clocks being moved off stand-ins */
+static void j3_dump_clocks(void)
+{
+	static const char * const names[] = {
+		"fin_pll", "gate_fsys_mmc0", "gate_fsys_sclk_mmc0", "gate_mif_mmc0", "sclk_mmc0",
+		"gate_fsys_mmc2", "sclk_mmc2", "gate_fsys_usb20drd", "p1_wpll_usb_pll",
+		"umux_fsys_clkphy_fsys_usb20drd_phyclock_user", "sclk_usb20drd_refclk",
+		"gate_peri_uart_debug", "sclk_uart_debug", "gate_peri_mct",
+	};
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(names); i++) {
+		struct clk *c = __clk_lookup(names[i]);
+
+		if (!c) {
+			pr_info("j3-bringup: clk %-46s (not registered)\n", names[i]);
+			continue;
+		}
+		pr_info("j3-bringup: clk %-46s rate %lu en %d\n", names[i], clk_get_rate(c),
+			__clk_is_enabled(c));
+	}
+}
+
 static int __init j3_usb_kick_init(void)
 {
+	j3_dump_clocks();
 	if (IS_ENABLED(CONFIG_USB_DWC3_EXYNOS))
 		schedule_delayed_work(&j3_usb_kick, 2 * HZ);
 	return 0;

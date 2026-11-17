@@ -159,7 +159,15 @@ struct exynos_tmu_data {
 	void (*tmu_clear_irqs)(struct exynos_tmu_data *data);
 };
 
+#ifdef CONFIG_EXYNOS_THERMAL_V2
 extern int exynos_build_static_power_table(struct device_node *np, int **var_table,
 		unsigned int *var_volt_size, unsigned int *var_temp_size);
+#else
+static inline int exynos_build_static_power_table(struct device_node *np, int **var_table,
+		unsigned int *var_volt_size, unsigned int *var_temp_size)
+{
+	return -ENODEV;	/* Exynos 850 TMU energy model only */
+}
+#endif
 
 #endif /* _EXYNOS_TMU_H */

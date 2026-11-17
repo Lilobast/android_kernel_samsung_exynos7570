@@ -30,6 +30,8 @@
 #include <linux/sizes.h>
 #include <linux/spinlock.h>
 #include <linux/string.h>
+#include <linux/timer.h>
+#include <linux/moduleparam.h>
 #include <asm/cacheflush.h>
 #include <asm/early_ioremap.h>
 
@@ -199,7 +201,8 @@ static int j3_restart(struct notifier_block *nb, unsigned long mode, void *cmd)
 		reason = SEC_RESET_REASON_DOWNLOAD;
 	else if (cmd && !strcmp(cmd, "bootloader"))
 		reason = SEC_RESET_REASON_BOOTLOADER;
-	if (j3_reset_to_recovery && reason == SEC_RESET_REASON_UNKNOWN)
+	/* bring-up: every restart (also init's reboot,bootloader on fatal errors) goes to TWRP */
+	if (j3_reset_to_recovery)
 		reason = SEC_RESET_REASON_RECOVERY;
 
 	pr_emerg("j3-bringup: restart (%s), reason 0x%x\n", cmd ? (char *)cmd : "none", reason);
@@ -231,6 +234,20 @@ static struct notifier_block j3_panic_nb = {
 	.priority	= INT_MAX,
 };
 
+/*
+ * Bring-up timeout: userspace may come up and stay up with no way to reach it (no USB yet).
+ * After j3_timeout seconds (0 = off), reset into recovery so the log can be collected.
+ */
+static int j3_timeout = 120;
+core_param(j3_timeout, j3_timeout, int, 0644);
+static struct timer_list j3_timeout_timer;
+
+static void j3_timeout_fn(struct timer_list *t)
+{
+	pr_emerg("j3-bringup: %d s bring-up timeout, resetting into recovery\n", j3_timeout);
+	j3_restart(NULL, 0, "recovery");
+}
+
 static void j3_power_off(void)
 {
 	pr_emerg("j3-bringup: power off (PS_HOLD low)\n");
@@ -246,6 +263,10 @@ static int __init j3_bringup_init(void)
 		atomic_notifier_chain_register(&panic_notifier_list, &j3_panic_nb);
 		if (!pm_power_off)
 			pm_power_off = j3_power_off;
+		if (j3_timeout > 0) {
+			timer_setup(&j3_timeout_timer, j3_timeout_fn, 0);
+			mod_timer(&j3_timeout_timer, jiffies + j3_timeout * HZ);
+		}
 	}
 
 	ess_hdr = ioremap(ESS_HDR_PADDR, ESS_HDR_SIZE);

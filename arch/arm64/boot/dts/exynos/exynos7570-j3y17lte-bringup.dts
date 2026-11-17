@@ -21,6 +21,45 @@
 	model_info-hw_rev = <0>;
 	model_info-hw_rev_end = <255>;
 
+	aliases {
+		mshc0 = &dwmmc_0;
+	};
+
+	/* Android first-stage mount (same as the 3.18 / 18.1 dtb) */
+	firmware {
+		android {
+			compatible = "android,firmware";
+			fstab {
+				compatible = "android,fstab";
+				system {
+					compatible = "android,system";
+					dev = "/dev/block/platform/13540000.dwmmc0/by-name/SYSTEM";
+					type = "ext4";
+					mnt_flags = "ro";
+					fsmgr_flags = "wait,verify";
+				};
+			};
+		};
+	};
+
+	/*
+	 * Milestone 2a: fixed stand-ins for the clocks S-Boot leaves running, until the 7570 clock
+	 * driver (pwrcal) is ported. sclk_mmc0 = 698.75 MHz as read from the 3.18 kernel (its maximum;
+	 * if S-Boot left it lower, the real card clock is only lower). The gates are left on by S-Boot.
+	 */
+	clk_mmc0_biu: clock-mmc0-biu {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <100000000>;
+		clock-output-names = "j3_mmc0_biu";
+	};
+	clk_mmc0_ciu: clock-mmc0-ciu {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <698750000>;
+		clock-output-names = "j3_mmc0_ciu";
+	};
+
 	chosen {
 		/* the bootloader replaces bootargs and fills in the initrd */
 		#address-cells = <2>;
@@ -164,6 +203,49 @@
 		cpu_suspend = <0xC4000001>;
 		cpu_off = <0x84000002>;
 		cpu_on = <0xC4000003>;
+	};
+
+	/*
+	 * eMMC (from exynos7570-rev01.dtsi + j3y17lte_common.dtsi). Bring-up: 8-bit SDR up to 52 MHz
+	 * only (no DDR/HS200/HS400: they need tuning and clock changes), no FMP/SMU inline crypto,
+	 * no pin states (S-Boot already muxed the pins). The node name keeps the
+	 * /dev/block/platform/13540000.dwmmc0 path that init and the fstab use.
+	 */
+	dwmmc_0: dwmmc0@13540000 {
+		compatible = "samsung,exynos-dw-mshc";
+		reg = <0x0 0x13540000 0x2000>;
+		interrupts = <0 245 4>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		clocks = <&clk_mmc0_biu>, <&clk_mmc0_ciu>, <&clk_mmc0_ciu>;
+		clock-names = "biu", "ciu", "ciu_gate";
+		clock-frequency = <698750000>;
+		bus-width = <8>;
+		non-removable;
+		broken-cd;
+		cap-mmc-highspeed;
+		max-frequency = <52000000>;
+		samsung,bringup-no-ddr;
+		supports-highspeed;
+		supports-8bit;
+		supports-cmd23;
+		supports-erase;
+		fifo-depth = <0x40>;
+		desc-size = <4>;
+		card-detect-delay = <200>;
+		data-timeout = <200>;
+		hto-timeout = <80>;
+		samsung,dw-mshc-ciu-div = <3>;
+		samsung,dw-mshc-sdr-timing = <3 0 2 0>;
+		samsung,dw-mshc-ddr-timing = <3 0 4 2>;
+		/* required by the 4.19 parser for mshc0 even if unused (3.18 "ddr200" = hs400) */
+		samsung,dw-mshc-hs200-timing = <3 0 3 0>;
+		samsung,dw-mshc-hs400-timing = <1 0 4 0>;
+		samsung,dw-mshc-hs400-ulp-timing = <3 0 3 0>;
+		samsung,dw-mshc-hs400-delay-line = <0x60>;
+		num-ref-clks = <12>;
+		ciu_clkin = <25 43 43 25 43 87 175 43 43 175 175 175>;
+		status = "okay";
 	};
 
 	chipid@10100000 {

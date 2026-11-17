@@ -3801,6 +3801,13 @@ static int dw_mci_init_slot_caps(struct dw_mci_slot *slot)
 	if (drv_data && drv_data->caps)
 		mmc->caps |= drv_data->caps[ctrl_id];
 
+	/*
+	 * Bring-up opt-out (j3y17lte with fixed stand-in clocks): DDR52 needs a CIU rate change
+	 * that a fixed clock cannot do, so stay in SDR.
+	 */
+	if (of_property_read_bool(host->dev->of_node, "samsung,bringup-no-ddr"))
+		mmc->caps &= ~(MMC_CAP_1_8V_DDR | MMC_CAP_3_3V_DDR);
+
 	if (host->pdata->caps2)
 		mmc->caps2 |= host->pdata->caps2;
 

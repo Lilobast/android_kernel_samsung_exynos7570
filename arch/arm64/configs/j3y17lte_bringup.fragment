@@ -5,7 +5,7 @@
 # panic or after j3_timeout seconds, where /proc/last_kmsg shows the log.
 CONFIG_LOCALVERSION="-j3-bringup"
 # sec_debug.base: overrides the bootloader's 0x4708e000 (inside the 3.18 snapshot area) with a dummy buffer
-CONFIG_CMDLINE="earlycon=j3ram clk_ignore_unused console=tty0 console=ttyGS0,115200 loglevel=8 ignore_loglevel initcall_debug panic=3 sec_debug.base=0x100000@0x45100000 androidboot.selinux=permissive"
+CONFIG_CMDLINE="earlycon=j3ram clk_ignore_unused console=tty0 console=ttyGS0,115200 loglevel=8 ignore_loglevel initcall_debug panic=3 sec_debug.base=0x100000@0x45100000 androidboot.selinux=permissive exynos_reboot.force_recovery=1"
 CONFIG_CMDLINE_EXTEND=y
 CONFIG_PANIC_TIMEOUT=3
 CONFIG_J3_BRINGUP=y
@@ -69,3 +69,7 @@ CONFIG_PMUCAL_MOD=y
 # CONFIG_SENSORS_SSP_ACCELOMETER is not set
 # CONFIG_SENSORS_ISG5320A is not set
 # CONFIG_SENSORS_FINGERPRINT is not set
+# Exynos 7570 PMIC: S2MPU06 on the SPEEDY bus (3.18 drivers)
+CONFIG_EXYNOS_SPEEDY=y
+CONFIG_MFD_S2MPU06=y
+CONFIG_REGULATOR_S2MPU06=y

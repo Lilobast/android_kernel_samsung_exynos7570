@@ -221,31 +221,8 @@ struct exynos_speedy {
 
 	int			always_intr_high;
 	unsigned int		int_en;
+	unsigned int		is_srp;
 };
-
-static void dump_speedy_register(struct exynos_speedy *speedy)
-{
-	dev_err(speedy->dev, "SPEEDY Register dump\n"
-		"	CTRL             0x%08x\n"
-		"	FIFO_CTRL        0x%08x\n"
-		"	CMD              0x%08x\n"
-		"	INT_ENABLE       0x%08x\n"
-		"	INT_STATUS       0x%08x\n"
-		"	FIFO_STATUS      0x%08x\n"
-		"	PACKET_GAP_TIME  0x%08x\n"
-		"	TIMEOUT_COUNT    0x%08x\n"
-		"	CTRL_STATUS      0x%08x\n"
-		, readl(speedy->regs + SPEEDY_CTRL)
-		, readl(speedy->regs + SPEEDY_FIFO_CTRL)
-		, readl(speedy->regs + SPEEDY_CMD)
-		, readl(speedy->regs + SPEEDY_INT_ENABLE)
-		, readl(speedy->regs + SPEEDY_INT_STATUS)
-		, readl(speedy->regs + SPEEDY_FIFO_STATUS)
-		, readl(speedy->regs + SPEEDY_PACKET_GAP_TIME)
-		, readl(speedy->regs + SPEEDY_TIMEOUT_COUNT)
-		, readl(speedy->regs + SPEEDY_CTRL_STATUS)
-	);
-}
 
 static void dump_batcher_register(struct exynos_speedy *speedy)
 {
@@ -422,7 +399,11 @@ static void program_batcher_fsm(struct exynos_speedy *speedy)
 			(SPEEDY_TIMEOUT_CMD_EN | SPEEDY_TIMEOUT_STANDBY_EN |
 			 SPEEDY_TIMEOUT_DATA_EN | SPEEDY_RX_MODEBIT_ERR_EN |
 			 SPEEDY_RX_GLITCH_ERR_EN | SPEEDY_RX_ENDBIT_ERR_EN |
-			 SPEEDY_TX_LINE_BUSY_ERR_EN | SPEEDY_TX_STOPBIT_ERR_EN);
+			 SPEEDY_TX_LINE_BUSY_ERR_EN);
+
+	if (!speedy->is_srp)
+		ip_batcher_fsm_unexpec_enable |= SPEEDY_TX_STOPBIT_ERR_EN;
+
 	writel(ip_batcher_fsm_unexpec_enable, speedy->regs + IPBATCHER_FSM_UNEXPEN);
 
 	/* select Tx, Rx normal interrupt of IP */
@@ -485,7 +466,6 @@ static void speedy_swreset_with_batcher(struct exynos_speedy *speedy)
 			mp_apbsema_sw_rst(speedy);
 			udelay(100);
 			batcher_swreset(speedy);
-			program_batcher_fsm(speedy);
 
 			timeout = jiffies + EXYNOS_SPEEDY_TIMEOUT;
 
@@ -506,7 +486,6 @@ static void speedy_swreset_with_batcher(struct exynos_speedy *speedy)
 	} else {
 		dev_err(speedy->dev, "speedy reset can't be done by no semaphore\n");
 		batcher_swreset(speedy);
-		program_batcher_fsm(speedy);
 	}
 
 	timeout = jiffies + EXYNOS_SPEEDY_TIMEOUT;
@@ -598,8 +577,11 @@ static void speedy_set_cmd(struct exynos_speedy *speedy, int direction, u16 addr
 		speedy_command |= SPEEDY_DIRECTION_WRITE;
 		speedy_int_en |= (SPEEDY_TRANSFER_DONE_EN |
 				SPEEDY_FIFO_TX_ALMOST_EMPTY_EN |
-				SPEEDY_TX_LINE_BUSY_ERR_EN |
-				SPEEDY_TX_STOPBIT_ERR_EN);
+				SPEEDY_TX_LINE_BUSY_ERR_EN);
+
+		/* To send SRP command, TX STOPBIT ERR interrupt shoud be disabled */
+		if (!speedy->is_srp)
+			speedy_int_en |= SPEEDY_TX_STOPBIT_ERR_EN;
 
 		/* To prevent batcher timeout, interrupt state should be set as high */
 		if (speedy->always_intr_high) {
@@ -636,14 +618,15 @@ static int speedy_batcher_wait_complete(struct exynos_speedy *speedy)
 		ip_batcher_int_status = readl(speedy->regs + IP_INT_STATUS);
 
 		if (ip_batcher_state & BATCHER_OPERATION_COMPLETE) {
-			if ((ip_batcher_int_status & SPEEDY_TIMEOUT_CMD) |
-				(ip_batcher_int_status & SPEEDY_TIMEOUT_STANDBY) |
-				(ip_batcher_int_status & SPEEDY_TIMEOUT_DATA) |
-				(ip_batcher_int_status & SPEEDY_RX_MODEBIT_ERR) |
-				(ip_batcher_int_status & SPEEDY_RX_GLITCH_ERR) |
-				(ip_batcher_int_status & SPEEDY_RX_ENDBIT_ERR) |
-				(ip_batcher_int_status & SPEEDY_TX_LINE_BUSY_ERR) |
-				(ip_batcher_int_status & SPEEDY_TX_STOPBIT_ERR)) {
+			if ((ip_batcher_int_status & SPEEDY_TIMEOUT_CMD) ||
+				(ip_batcher_int_status & SPEEDY_TIMEOUT_STANDBY) ||
+				(ip_batcher_int_status & SPEEDY_TIMEOUT_DATA) ||
+				(ip_batcher_int_status & SPEEDY_RX_MODEBIT_ERR) ||
+				(ip_batcher_int_status & SPEEDY_RX_GLITCH_ERR) ||
+				(ip_batcher_int_status & SPEEDY_RX_ENDBIT_ERR) ||
+				(ip_batcher_int_status & SPEEDY_TX_LINE_BUSY_ERR) ||
+				((ip_batcher_int_status & SPEEDY_TX_STOPBIT_ERR)
+				  && (!speedy->is_srp))) {
 				ret = -EIO;
 				break;
 			} else {
@@ -651,14 +634,15 @@ static int speedy_batcher_wait_complete(struct exynos_speedy *speedy)
 				break;
 			}
 		} else if (ip_batcher_state & UNEXPECTED_IP_INTR) {
-			if ((ip_batcher_int_status & SPEEDY_TIMEOUT_CMD) |
-				(ip_batcher_int_status & SPEEDY_TIMEOUT_STANDBY) |
-				(ip_batcher_int_status & SPEEDY_TIMEOUT_DATA) |
-				(ip_batcher_int_status & SPEEDY_RX_MODEBIT_ERR) |
-				(ip_batcher_int_status & SPEEDY_RX_GLITCH_ERR) |
-				(ip_batcher_int_status & SPEEDY_RX_ENDBIT_ERR) |
-				(ip_batcher_int_status & SPEEDY_TX_LINE_BUSY_ERR) |
-				(ip_batcher_int_status & SPEEDY_TX_STOPBIT_ERR)) {
+			if ((ip_batcher_int_status & SPEEDY_TIMEOUT_CMD) ||
+				(ip_batcher_int_status & SPEEDY_TIMEOUT_STANDBY) ||
+				(ip_batcher_int_status & SPEEDY_TIMEOUT_DATA) ||
+				(ip_batcher_int_status & SPEEDY_RX_MODEBIT_ERR) ||
+				(ip_batcher_int_status & SPEEDY_RX_GLITCH_ERR) ||
+				(ip_batcher_int_status & SPEEDY_RX_ENDBIT_ERR) ||
+				(ip_batcher_int_status & SPEEDY_TX_LINE_BUSY_ERR) ||
+				((ip_batcher_int_status & SPEEDY_TX_STOPBIT_ERR)
+				  && (!speedy->is_srp))) {
 				ret = -EIO;
 				break;
 			}
@@ -710,6 +694,7 @@ static void speedy_set_srp(struct exynos_speedy *speedy)
 		/* set batcher IDLE->INIT state */
 		set_batcher_enable(speedy);
 
+		speedy->is_srp = 1;
 		speedy_set_cmd(speedy, DIRECTION_WRITE, 0x0, ACCESS_RANDOM, 0);
 
 		speedy_ctl |= SPEEDY_REMOTE_RESET_REQ;
@@ -721,21 +706,24 @@ static void speedy_set_srp(struct exynos_speedy *speedy)
 		write_batcher(speedy, speedy_ctl, SPEEDY_CTRL);
 
 		finalize_batcher(speedy);
+		/* select bitfield to monitor interrupt and status by batcher */
+		program_batcher_fsm(speedy);
 		/* TODO : for polling mode, need to enable batcher interrupt ? */
 		set_batcher_interrupt(speedy, 1);
 		start_batcher(speedy);
 		ret = speedy_batcher_wait_complete(speedy);
 		/* TODO : for polling mode, need to enable batcher interrupt ? */
 		set_batcher_interrupt(speedy, 0);
-		set_batcher_idle(speedy);
+		speedy->is_srp = 0;
 
 		if (!ret) {
+			set_batcher_idle(speedy);
 			dev_err(speedy->dev, "SRP was done successfully\n");
 			break;
 		} else {
 			dev_err(speedy->dev, "SRP timeout was occured\n");
-			dump_speedy_register(speedy);
 			dump_batcher_register(speedy);
+			set_batcher_idle(speedy);
 			speedy_swreset_with_batcher(speedy);
 		}
 	}
@@ -810,6 +798,9 @@ static int exynos_speedy_xfer_batcher(struct exynos_speedy *speedy,
 
 	finalize_batcher(speedy);
 
+	/* select bitfield to monitor interrupt and status by batcher */
+	program_batcher_fsm(speedy);
+
 	/* TODO : for polling mode, need to enable batcher interrupt ? */
 	set_batcher_interrupt(speedy, 1);
 
@@ -830,14 +821,13 @@ static int exynos_speedy_xfer_batcher(struct exynos_speedy *speedy,
 		}
 		set_batcher_idle(speedy);
 	} else {
-		set_batcher_idle(speedy);
 		if (direction == DIRECTION_READ)
 			dev_err(speedy->dev, "at Read\n");
 		else
 			dev_err(speedy->dev, "at Write\n");
 
-		dump_speedy_register(speedy);
 		dump_batcher_register(speedy);
+		set_batcher_idle(speedy);
 
 		speedy_swreset_with_batcher(speedy);
 		speedy_set_srp(speedy);
@@ -846,7 +836,7 @@ static int exynos_speedy_xfer_batcher(struct exynos_speedy *speedy,
 	}
 	return ret;
 }
-#if 0
+
 static irqreturn_t exynos_speedy_irq_batcher(int irqno, void *dev_id)
 {
 	/* TODO : implementation is needed more */
@@ -894,7 +884,6 @@ static irqreturn_t exynos_speedy_irq_batcher(int irqno, void *dev_id)
 
 	return IRQ_HANDLED;
 }
-#endif
 
 static int exynos_speedy_xfer(struct i2c_adapter *adap,
 			  struct i2c_msg *msgs, int num)
@@ -905,7 +894,6 @@ static int exynos_speedy_xfer(struct i2c_adapter *adap,
 	int retry, i = 0;
 	int ret = 0;
 
-	return 0;
 	for (retry = 0; retry < adap->retries; retry++) {
 		for (i = 0; i < num; i++) {
 			ret = exynos_speedy_xfer_batcher(speedy, msgs_ptr);
@@ -954,6 +942,7 @@ static int exynos_speedy_probe(struct platform_device *pdev)
 	struct device_node *np = pdev->dev.of_node;
 	struct exynos_speedy *speedy;
 	struct resource *mem;
+	void __iomem	*pmu_batcher;
 	int ret;
 
 	dev_info(&pdev->dev, "speedy driver probe started\n");
@@ -981,19 +970,34 @@ static int exynos_speedy_probe(struct platform_device *pdev)
 	speedy->adap.class   = I2C_CLASS_HWMON | I2C_CLASS_SPD;
 
 	speedy->dev = &pdev->dev;
-#if 0
 	speedy->clk = devm_clk_get(&pdev->dev, "gate_speedy");
 	if (IS_ERR(speedy->clk)) {
 		dev_err(&pdev->dev, "cannot get clock\n");
 		return -ENOENT;
 	}
-#endif
+
 	mem = platform_get_resource(pdev, IORESOURCE_MEM, 0);
 	speedy->regs = devm_ioremap_resource(&pdev->dev, mem);
 	if (speedy->regs == NULL) {
 		dev_err(&pdev->dev, "cannot map speedy SFR register\n");
 		ret = PTR_ERR(speedy->regs);
 		goto err_probe;
+	}
+
+	/* TODO : need handling PMU register for batcher ? */
+	/* for enable Batcher in PMU */
+	mem = platform_get_resource(pdev, IORESOURCE_MEM, 1);
+	if (mem != NULL) {
+		pmu_batcher = devm_ioremap_resource(&pdev->dev, mem);
+
+		if (pmu_batcher == NULL) {
+			dev_err(&pdev->dev, "cannot map PMU register for batcher enable\n");
+			ret = PTR_ERR(pmu_batcher);
+			goto err_probe;
+		}
+		/* TODO : need handling PMU register for batcher ? */
+		writel(0x3, pmu_batcher);
+		devm_iounmap(&pdev->dev, pmu_batcher);
 	}
 
 	speedy->adap.dev.of_node = np;
@@ -1006,9 +1010,7 @@ static int exynos_speedy_probe(struct platform_device *pdev)
 		ret = -EINVAL;
 		goto err_probe;
 	}
-	platform_set_drvdata(pdev, speedy);
 
-#if 0
 	/* clear speedy interrupt status */
 	writel(0xFFFFFFFF, speedy->regs + SPEEDY_INT_STATUS);
 
@@ -1020,18 +1022,19 @@ static int exynos_speedy_probe(struct platform_device *pdev)
 		exynos_speedy_irq_batcher, 0, dev_name(&pdev->dev), speedy);
 
 	disable_irq(speedy->irq);
+
 	if (ret != 0) {
 		dev_err(&pdev->dev, "cannot request speedy IRQ %d\n", speedy->irq);
 		goto err_probe;
 	}
+
+	platform_set_drvdata(pdev, speedy);
+
 	/* release semaphore after direct SPEEDY SFR access */
 	release_semaphore(speedy);
 
 	/* reset batcher */
 	batcher_swreset(speedy);
-	/* select bitfield to monitor interrupt and status by batcher */
-	program_batcher_fsm(speedy);
-#endif
 
 	speedy->adap.nr = -1;
 	ret = i2c_add_numbered_adapter(&speedy->adap);

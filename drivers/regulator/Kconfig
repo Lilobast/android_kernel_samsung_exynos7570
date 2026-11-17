@@ -816,6 +816,12 @@ config REGULATOR_S2MPU11
 	 via I2C bus. S2MPU11 is comprised of high efficient Buck converters
 	 including Dual-Phase Buck converter, Buck-Boost converter, various LDOs.
 
+config REGULATOR_S2MPU06
+	tristate "Samsung S2MPU06 voltage regulator"
+	depends on MFD_S2MPU06
+	help
+	 Bucks and LDOs of the Samsung S2MPU06 PMIC (Exynos 7570).
+
 config REGULATOR_S2MPU12
 	tristate "Samsung S2MPU12 voltage regulator"
 	depends on MFD_S2MPU12

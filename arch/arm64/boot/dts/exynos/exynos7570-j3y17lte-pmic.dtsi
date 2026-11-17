@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Galaxy J3 2017: S2MPU06 PMIC on the SPEEDY bus (values from the 3.18 j3y17lte_common.dtsi).
+ */
+
+/* PMIC interrupt pin */
+&pinctrl_0 {
+	if_irq: if-irq {
+		samsung,pins = "gpa0-5";
+		samsung,pin-pud = <3>;
+		samsung,pin-drv = <3>;
+	};
+};
+
+/ {
+	/* SPEEDY: Samsung single-wire PMIC bus; S2MPU06 at 0x00 (pmic 0x01, rtc 0x02, chg 0x04, fg 0x05) */
+	speedy: speedy@10510000 {
+		compatible = "samsung,exynos-speedy";
+		reg = <0x0 0x10510000 0x2000>;
+		interrupts = <0 372 4>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&speedy_bus>;
+		clocks = <&clock 11>;		/* mif_speedy */
+		clock-names = "gate_speedy";
+		samsung,always-interrupt-high;
+		status = "okay";
+
+		s2mpu06mfd@00 {
+			compatible = "samsung,s2mpu06mfd";
+			reg = <0x00>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&if_irq>;
+			s2mpu06,wakeup = "enabled";
+			s2mpu06,irq-gpio = <&gpa0 5 0>;
+			i2c-speedy-address;
+			cache_data = <1>;
+
+			wtsr_en = "enabled";
+			smpl_en = "enabled";
+			wtsr_timer_val = <3>;
+			smpl_timer_val = <0>;
+			check_jigon = <0>;
+			init_time,sec = <0>;
+			init_time,min = <0>;
+			init_time,hour = <12>;
+			init_time,mday = <1>;
+			init_time,mon = <0>;
+			init_time,year = <117>;
+			init_time,wday = <0>;
+
+			/*
+			 * Bring-up: regulators whose consumers are not ported yet (eMMC, LCD, touch)
+			 * are always-on, so the regulator core's late cleanup cannot switch them off.
+			 */
+			regulators {
+				buck1_reg: BUCK1 {
+					/* 4.19 reads vsel 0 here (DVS rail?): no range, so the core never "brings" it */
+					regulator-name = "BUCK1";
+					regulator-always-on;
+					regulator-boot-on;
+					regulator-ramp-delay = <12000>;
+					regulator-initial-mode = <1>;
+				};
+				buck2_reg: BUCK2 {
+					regulator-name = "BUCK2";
+					regulator-min-microvolt = <800000>;
+					regulator-max-microvolt = <2800000>;
+					regulator-always-on;
+					regulator-boot-on;
+					regulator-ramp-delay = <12000>;
+					regulator-initial-mode = <3>;
+				};
+				buck3_reg: BUCK3 {
+					regulator-name = "BUCK3";
+					regulator-min-microvolt = <800000>;
+					regulator-max-microvolt = <2800000>;
+					regulator-always-on;
+					regulator-boot-on;
+					regulator-ramp-delay = <12000>;
+					regulator-initial-mode = <3>;
+				};
+				ldo1_reg: LDO1 {
+					/* 4.19 reads vsel 0 here (DVS rail?): no range, so the core never "brings" it */
+					regulator-name = "vdd_ldo1";
+					regulator-always-on;
+					regulator-boot-on;
+					regulator-ramp-delay = <12000>;
+					regulator-initial-mode = <1>;
+				};
+				ldo2_reg: LDO2 {
+					/* 4.19 reads vsel 0 here (DVS rail?): no range, so the core never "brings" it */
+					regulator-name = "vdd_ldo2";
+					regulator-boot-on;
+					regulator-always-on;
+					regulator-ramp-delay = <12000>;
+					regulator-initial-mode = <3>;
+				};
+				ldo3_reg: LDO3 {
+					regulator-name = "vdd_ldo3";
+					regulator-min-microvolt = <800000>;
+					regulator-max-microvolt = <1500000>;
+					regulator-boot-on;
+					regulator-always-on;
+					regulator-ramp-delay = <12000>;
+					regulator-initial-mode = <3>;
+				};
+				ldo4_reg: LDO4 {
+					regulator-name = "vqmmc";
+					regulator-min-microvolt = <1700000>;
+					regulator-max-microvolt = <3350000>;
+					regulator-ramp-delay = <12000>;
+					regulator-initial-mode = <0>;
+				};
+				ldo5_reg: LDO5 {
+					regulator-name = "vdd_ldo5";
+					regulator-min-microvolt = <1700000>;
+					regulator-max-microvolt = <3350000>;
+					regulator-boot-on;
+					regulator-always-on;
+					regulator-ramp-delay = <12000>;
+					regulator-initial-mode = <3>;
+				};
+				ldo6_reg: LDO6 {
+					/* 4.19 reads vsel 0 here (DVS rail?): no range, so the core never "brings" it */
+					regulator-name = "vdd_ldo6";
+					regulator-boot-on;
+					regulator-always-on;
+					regulator-ramp-delay = <12000>;
+					regulator-initial-mode = <3>;
+				};
+				ldo7_reg: LDO7 {
+					regulator-name = "vdd_ldo7";
+					regulator-min-microvolt = <800000>;
+					regulator-max-microvolt = <1300000>;
+					regulator-boot-on;
+					regulator-always-on;
+					regulator-ramp-delay = <12000>;
+					regulator-initial-mode = <1>;
+				};
+				ldo8_reg: LDO8 {
+					regulator-name = "vdd_ldo8";
+					regulator-min-microvolt = <1800000>;
+					regulator-max-microvolt = <3375000>;
+					regulator-boot-on;
+					regulator-always-on;
+					regulator-ramp-delay = <12000>;
+					regulator-initial-mode = <1>;
+				};
+				ldo13_reg: LDO13 {
+					regulator-name = "vdd_ldo13";
+					regulator-min-microvolt = <800000>;
+					regulator-max-microvolt = <2000000>;
+					regulator-ramp-delay = <12000>;
+					regulator-always-on;
+					regulator-boot-on;
+					regulator-initial-mode = <3>;
+				};
+				ldo14_reg: LDO14 {
+					regulator-name = "vemmc";
+					regulator-min-microvolt = <1800000>;
+					regulator-max-microvolt = <3375000>;
+					regulator-ramp-delay = <12000>;
+					regulator-always-on;	/* bring-up: eMMC has no vmmc-supply yet */
+					regulator-initial-mode = <0>;
+				};
+				ldo15_reg: LDO15 {
+					regulator-name = "vqemmc";
+					regulator-min-microvolt = <800000>;
+					regulator-max-microvolt = <2000000>;
+					regulator-ramp-delay = <12000>;
+					regulator-always-on;	/* bring-up */
+					regulator-initial-mode = <0>;
+				};
+				ldo17_reg: LDO17 {
+					regulator-name = "VDD18_CAM_SENSOR_IO";
+					regulator-min-microvolt = <1800000>;
+					regulator-max-microvolt = <1800000>;
+					regulator-ramp-delay = <12000>;
+					regulator-initial-mode = <0>;
+				};
+				ldo18_reg: LDO18 {
+					regulator-name = "VDD28_CAM_AF";
+					regulator-min-microvolt = <2800000>;
+					regulator-max-microvolt = <2800000>;
+					regulator-ramp-delay = <12000>;
+					regulator-initial-mode = <0>;
+				};
+				ldo19_reg: LDO19 {
+					regulator-name = "vtouch_2.2v";
+					regulator-min-microvolt = <2200000>;
+					regulator-max-microvolt = <2200000>;
+					regulator-boot-on;
+					regulator-always-on;	/* bring-up */
+				};
+				ldo20_reg: LDO20 {
+					regulator-name = "LCD_1P8";
+					regulator-min-microvolt = <1800000>;
+					regulator-max-microvolt = <1800000>;
+					regulator-boot-on;
+					regulator-always-on;	/* bring-up: simplefb panel stays lit */
+					regulator-initial-mode = <3>;
+				};
+				ldo21_reg: LDO21 {
+					regulator-name = "vdd_ldo21";
+					regulator-min-microvolt = <1800000>;
+					regulator-max-microvolt = <3375000>;
+					regulator-ramp-delay = <12000>;
+					regulator-initial-mode = <0>;
+				};
+				ldo22_reg: LDO22 {
+					regulator-name = "vdd_ldo22";
+					regulator-min-microvolt = <1800000>;
+					regulator-max-microvolt = <3375000>;
+					regulator-always-on;
+					regulator-ramp-delay = <12000>;
+					regulator-initial-mode = <3>;
+				};
+				ldo23_reg: LDO23 {
+					regulator-name = "VDD23_CAM_CORE_1P2";
+					regulator-min-microvolt = <1200000>;
+					regulator-max-microvolt = <1200000>;
+					regulator-ramp-delay = <12000>;
+					regulator-initial-mode = <0>;
+				};
+				ldo24_reg: LDO24 {
+					regulator-name = "AVDD24_CAM_2P8";
+					regulator-min-microvolt = <2800000>;
+					regulator-max-microvolt = <2800000>;
+					regulator-ramp-delay = <12000>;
+					regulator-initial-mode = <0>;
+				};
+			};
+		};
+	};
+
+	/* reboot / power off through the PMU (INFORM2/3 reasons for S-Boot, SWRESET, PS_HOLD) */
+	reboot@11C80000 {
+		compatible = "samsung,exynos7570-reboot";
+		reg = <0x0 0x11C80000 0x4000>;
+	};
+};

@@ -1125,6 +1125,15 @@ config MFD_S2MPU11
 	 additional drivers must be enabled in order to use the functionality
 	 of the device
 
+config MFD_S2MPU06
+	bool "SAMSUNG Electronics S2MPU06 PMIC Series Support"
+	depends on I2C=y
+	select MFD_CORE
+	select REGULATOR
+	help
+	 Samsung S2MPU06 PMIC (Exynos 7570, on the SPEEDY bus): core and
+	 interrupt handling. Ported from the 3.18 vendor tree.
+
 config MFD_S2MPU12
 	bool "SAMSUNG Electronics S2MPU12 PMIC Series Support"
 	depends on I2C=y

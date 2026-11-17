@@ -24,6 +24,14 @@
 
 	aliases {
 		mshc0 = &dwmmc_0;
+		pinctrl0 = &pinctrl_0;
+		pinctrl1 = &pinctrl_1;
+		pinctrl2 = &pinctrl_2;
+		pinctrl3 = &pinctrl_3;
+		pinctrl4 = &pinctrl_4;
+		pinctrl5 = &pinctrl_5;
+		pinctrl6 = &pinctrl_6;
+		pinctrl7 = &pinctrl_7;
 	};
 
 	/* Android first-stage mount (same as the 3.18 / 18.1 dtb) */
@@ -378,4 +386,66 @@
 			     <1 10 0xff01>;
 		clock-frequency = <26000000>;
 	};
+
+	/* Pin controllers (exynos7570-rev01.dtsi); the alias index selects the bank table */
+	pinctrl_0: pinctrl@139F0000 {		/* ALIVE */
+		compatible = "samsung,exynos7570-pinctrl";
+		reg = <0x0 0x139F0000 0x1000>;
+		interrupts = <0 0 4>, <0 1 4>, <0 2 4>, <0 3 4>,
+			     <0 4 4>, <0 5 4>, <0 6 4>, <0 7 4>,
+			     <0 8 4>, <0 9 4>, <0 10 4>, <0 11 4>,
+			     <0 12 4>, <0 13 4>, <0 14 4>, <0 15 4>;
+		wakeup-interrupt-controller {
+			/* 3.18 called it exynos4210, but uses the 0x700/0x900/0xA00 layout */
+			compatible = "samsung,exynos7-wakeup-eint";
+			interrupt-parent = <&gic>;
+			interrupts = <0 16 4>;
+		};
+	};
+
+	pinctrl_1: pinctrl@148C0000 {		/* DISPAUD */
+		compatible = "samsung,exynos7570-pinctrl";
+		reg = <0x0 0x148C0000 0x1000>;
+		interrupts = <0 68 4>;
+	};
+
+	pinctrl_2: pinctrl@139E0000 {		/* EsE */
+		compatible = "samsung,exynos7570-pinctrl";
+		reg = <0x0 0x139E0000 0x1000>;
+		interrupts = <0 441 4>;
+	};
+
+	pinctrl_3: pinctrl@13750000 {		/* FSYS */
+		compatible = "samsung,exynos7570-pinctrl";
+		reg = <0x0 0x13750000 0x1000>;
+		interrupts = <0 250 4>;
+	};
+
+	pinctrl_4: pinctrl@10530000 {		/* MIF */
+		compatible = "samsung,exynos7570-pinctrl";
+		reg = <0x0 0x10530000 0x1000>;
+		interrupts = <0 392 4>;
+	};
+
+	pinctrl_5: pinctrl@139C0000 {		/* NFC */
+		compatible = "samsung,exynos7570-pinctrl";
+		reg = <0x0 0x139C0000 0x1000>;
+		interrupts = <0 439 4>;
+	};
+
+	pinctrl_6: pinctrl@139B0000 {		/* TOP */
+		compatible = "samsung,exynos7570-pinctrl";
+		reg = <0x0 0x139B0000 0x1000>;
+		interrupts = <0 438 4>;
+	};
+
+	pinctrl_7: pinctrl@139D0000 {		/* TOUCH */
+		compatible = "samsung,exynos7570-pinctrl";
+		reg = <0x0 0x139D0000 0x1000>;
+		interrupts = <0 440 4>;
+	};
 };
+
+/* bank nodes and pin groups, unchanged from the 3.18 tree */
+#include "exynos7570-pinctrl.dtsi"
+#include "exynos7570-j3y17lte-pmic.dtsi"

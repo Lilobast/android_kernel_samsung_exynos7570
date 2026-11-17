@@ -309,6 +309,78 @@ static void i2c_smbus_try_get_dmabuf(struct i2c_msg *msg, u8 init_val)
 }
 
 /*
+ * Samsung SPEEDY (Exynos 7570 PMIC bus, ported from the 3.18 i2c-core): one
+ * message per transfer, the 12-bit SPEEDY address carries the slave in bits 11:8
+ * and the register in bits 7:0; the payload is only the data bytes.
+ */
+static s32 i2c_smbus_xfer_speedy(struct i2c_adapter *adapter, u16 addr,
+				 unsigned short flags, char read_write,
+				 u8 command, int size,
+				 union i2c_smbus_data *data)
+{
+	unsigned char buf[I2C_SMBUS_BLOCK_MAX];
+	struct i2c_msg msg = {
+		.addr = command + ((addr & 0xf) << 8),
+		.flags = flags,
+		.len = 1,
+		.buf = buf,
+	};
+	int i, status;
+
+	if (read_write == I2C_SMBUS_READ)
+		msg.flags |= I2C_M_RD;
+
+	switch (size) {
+	case I2C_SMBUS_BYTE_DATA:
+		if (read_write == I2C_SMBUS_WRITE)
+			buf[0] = data->byte;
+		break;
+	case I2C_SMBUS_WORD_DATA:
+		msg.len = 2;
+		if (read_write == I2C_SMBUS_WRITE) {
+			buf[0] = data->word & 0xff;
+			buf[1] = data->word >> 8;
+		}
+		break;
+	case I2C_SMBUS_I2C_BLOCK_DATA:
+		if (!data->block[0] || data->block[0] > I2C_SMBUS_BLOCK_MAX) {
+			dev_err(&adapter->dev, "Invalid SPEEDY block size %d\n",
+				data->block[0]);
+			return -EINVAL;
+		}
+		msg.len = data->block[0];
+		if (read_write == I2C_SMBUS_WRITE)
+			for (i = 0; i < msg.len; i++)
+				buf[i] = data->block[i + 1];
+		break;
+	default:
+		dev_err(&adapter->dev, "Unsupported SPEEDY transaction %d\n", size);
+		return -EOPNOTSUPP;
+	}
+
+	/* the bus is already locked by __i2c_smbus_xfer's caller */
+	status = __i2c_transfer(adapter, &msg, 1);
+	if (status < 0)
+		return status;
+
+	if (read_write == I2C_SMBUS_READ) {
+		switch (size) {
+		case I2C_SMBUS_BYTE_DATA:
+			data->byte = buf[0];
+			break;
+		case I2C_SMBUS_WORD_DATA:
+			data->word = buf[0] | (buf[1] << 8);
+			break;
+		case I2C_SMBUS_I2C_BLOCK_DATA:
+			for (i = 0; i < msg.len; i++)
+				data->block[i + 1] = buf[i];
+			break;
+		}
+	}
+	return 0;
+}
+
+/*
  * Simulate a SMBus command using the I2C protocol.
  * No checking of parameters is done!
  */
@@ -562,7 +634,7 @@ s32 __i2c_smbus_xfer(struct i2c_adapter *adapter, u16 addr,
 	trace_smbus_read(adapter, addr, flags, read_write,
 			 command, protocol);
 
-	flags &= I2C_M_TEN | I2C_CLIENT_PEC | I2C_CLIENT_SCCB;
+	flags &= I2C_M_TEN | I2C_CLIENT_PEC | I2C_CLIENT_SCCB | I2C_CLIENT_SPEEDY;
 
 	if (adapter->algo->smbus_xfer) {
 		/* Retry automatically on arbitration loss */
@@ -586,8 +658,12 @@ s32 __i2c_smbus_xfer(struct i2c_adapter *adapter, u16 addr,
 		 */
 	}
 
-	res = i2c_smbus_xfer_emulated(adapter, addr, flags, read_write,
-				      command, protocol, data);
+	if (flags & I2C_CLIENT_SPEEDY)
+		res = i2c_smbus_xfer_speedy(adapter, addr, flags, read_write,
+					    command, protocol, data);
+	else
+		res = i2c_smbus_xfer_emulated(adapter, addr, flags, read_write,
+					      command, protocol, data);
 
 trace:
 	/* If enabled, the reply tracepoint is conditional on read_write. */

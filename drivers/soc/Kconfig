@@ -20,3 +20,11 @@ source "drivers/soc/xilinx/Kconfig"
 source "drivers/soc/zte/Kconfig"
 
 endmenu
+
+config J3_BRINGUP
+	bool "Galaxy J3 2017 (Exynos 7570) bring-up helper"
+	depends on ARM64
+	help
+	  Copies the kernel log into the Samsung exynos-snapshot log ring (read back as
+	  /proc/last_kmsg by the stock 3.18 recovery kernel), sets the reboot reason to
+	  recovery and provides PMU restart/power-off. Only for bringing up the 4.19 port.

@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Galaxy J3 2017 (SM-J330FN, j3y17lte, Exynos 7570): minimal bring-up tree for Linux 4.19.
+ * Milestone 1: CPUs, GIC, architected timer, memory and the reserved carve-outs only.
+ * Node values come from the 3.18 Samsung tree (exynos7570-rev01.dtsi, -rmem.dtsi,
+ * j3y17lte_common.dtsi) and from the running TWRP kernel (/proc/iomem, cmdline).
+ */
+/dts-v1/;
+
+/ {
+	model = "Samsung Galaxy J3 2017 (j3y17lte) bring-up";
+	compatible = "samsung,j3y17lte", "samsung,exynos7570";
+	interrupt-parent = <&gic>;
+	#address-cells = <2>;
+	#size-cells = <1>;
+
+	/* Samsung DTBH selection (bootloader): one entry for every board revision */
+	model_info-chip = <7570>;
+	model_info-platform = "android";
+	model_info-subtype = "samsung";
+	model_info-hw_rev = <0>;
+	model_info-hw_rev_end = <255>;
+
+	chosen {
+		/* the bootloader replaces bootargs and fills in the initrd */
+	};
+
+	/* As reported by the 3.18 kernel; 0x7e400000-0x7fffffff belongs to the secure world */
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0x0 0x40000000 0x3E400000>;
+	};
+
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x0 0x80000000 0x40000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <1>;
+		ranges;
+
+		sec_debug_magic@40000000 {
+			reg = <0x0 0x40000000 0x1000>;
+			no-map;
+		};
+		/* exynos-snapshot area (ess_setup=0x46600000): header, log_kernel, log_pstore, sec logs */
+		exynos_ss@46600000 {
+			reg = <0x0 0x46600000 0xc00000>;
+			no-map;
+		};
+		tima@52800000 {
+			reg = <0x0 0x52800000 0x200000>;
+			no-map;
+		};
+		/* bootloader splash framebuffer (s3cfb.bootloaderfb=0x67000000, 720x1280x4) */
+		bootloader_fb@67000000 {
+			reg = <0x0 0x67000000 0x400000>;
+			no-map;
+		};
+		camera@710ef000 {
+			reg = <0x0 0x710EF000 0x1000>;
+			no-map;
+		};
+		mfc_fw@710f0000 {
+			reg = <0x0 0x710F0000 0x110000>;
+			no-map;
+		};
+		video_scaler@71200000 {
+			reg = <0x0 0x71200000 0x1000000>;
+			no-map;
+		};
+		video_stream@72200000 {
+			reg = <0x0 0x72200000 0x1200000>;
+			no-map;
+		};
+		modem_if@73400000 {
+			reg = <0x0 0x73400000 0x5C00000>;
+			no-map;
+		};
+		wifibt_if@79000000 {
+			reg = <0x0 0x79000000 0x400000>;
+			no-map;
+		};
+		crypto@79400000 {
+			reg = <0x0 0x79400000 0x800000>;
+			no-map;
+		};
+		video_frame@79c00000 {
+			reg = <0x0 0x79C00000 0x3800000>;
+			no-map;
+		};
+		ect@7e0fa000 {
+			reg = <0x0 0x7E0FA000 0x6000>;
+			no-map;
+		};
+		gnss_if@7e100000 {
+			reg = <0x0 0x7E100000 0x200000>;
+			no-map;
+		};
+	};
+
+	cpus {
+		#address-cells = <2>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53", "arm,armv8";
+			reg = <0x0 0x0>;
+			enable-method = "psci";
+		};
+		cpu1: cpu@1 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53", "arm,armv8";
+			reg = <0x0 0x1>;
+			enable-method = "psci";
+		};
+		cpu2: cpu@2 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53", "arm,armv8";
+			reg = <0x0 0x2>;
+			enable-method = "psci";
+		};
+		cpu3: cpu@3 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53", "arm,armv8";
+			reg = <0x0 0x3>;
+			enable-method = "psci";
+		};
+	};
+
+	/* PSCI v0.1 function IDs, as in the 3.18 tree */
+	psci {
+		compatible = "arm,psci";
+		method = "smc";
+		cpu_suspend = <0xC4000001>;
+		cpu_off = <0x84000002>;
+		cpu_on = <0xC4000003>;
+	};
+
+	gic: interrupt-controller@104e1000 {
+		compatible = "arm,gic-400";
+		#interrupt-cells = <3>;
+		#address-cells = <0>;
+		interrupt-controller;
+		reg = <0x0 0x104E1000 0x1000>,
+		      <0x0 0x104E2000 0x1000>,
+		      <0x0 0x104E4000 0x2000>,
+		      <0x0 0x104E6000 0x2000>;
+		interrupts = <1 9 0xf04>;
+	};
+
+	timer {
+		compatible = "arm,armv8-timer";
+		interrupts = <1 13 0xff01>,
+			     <1 14 0xff01>,
+			     <1 11 0xff01>,
+			     <1 10 0xff01>;
+		clock-frequency = <26000000>;
+	};
+};

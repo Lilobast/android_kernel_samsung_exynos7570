@@ -31,6 +31,10 @@
 #include <linux/spinlock.h>
 #include <linux/string.h>
 #include <linux/timer.h>
+#include <linux/of.h>
+#include <linux/of_platform.h>
+#include <linux/platform_device.h>
+#include <linux/workqueue.h>
 #include <linux/moduleparam.h>
 #include <asm/cacheflush.h>
 #include <asm/early_ioremap.h>
@@ -56,6 +60,8 @@
 #define SEC_RESET_REASON_DOWNLOAD	(SEC_RESET_REASON_PREFIX | 0x1)
 #define SEC_RESET_REASON_RECOVERY	(SEC_RESET_REASON_PREFIX | 0x4)
 #define SEC_RESET_REASON_BOOTLOADER	(SEC_RESET_REASON_PREFIX | 0xd)
+
+static void __init j3_usbpll_enable(void);
 
 static void __iomem *ess_hdr;
 static u8 __iomem *log_buf;
@@ -288,9 +294,89 @@ static int __init j3_bringup_init(void)
 		if (early_con)
 			unregister_console(early_con);
 	}
+	j3_usbpll_enable();
 	pr_info("j3-bringup: last_kmsg ring %s (earlycon %s), PMU %s, resets go to recovery\n",
 		log_buf ? "on" : "FAILED", early_con ? "was on" : "off", pmu ? "on" : "FAILED");
 	return 0;
 }
+/*
+ * Bring-up USB reference clock. The USB PHY runs from WPLL_USB_PLL (20 MHz), a PLL inside the WLBT
+ * block controlled through CMU_FSYS USBPLL_CON0 (3.18 pwrcal S5E7570-pll.c). With SEL=0 the AP must
+ * ask the WLBT firmware (mx140 clk20mhz service, not ported yet); with SEL=1 the AP drives the PLL
+ * itself: FREF_SEL (0 = 26 MHz TCXO), EN, then AFC_START. Take AP control until the SCSC/pwrcal
+ * drivers do this properly.
+ */
+#define USBPLL_CON0_PADDR	0x13731000UL	/* CMU_FSYS_BASE 0x13730000 + 0x1000 */
+#define USBPLL_WPLL_SEL		BIT(0)
+#define USBPLL_WPLL_EN		BIT(1)
+#define USBPLL_WPLL_AFC_START	BIT(2)
+#define USBPLL_WPLL_FREF_SEL	BIT(3)
+
+static void __init j3_usbpll_enable(void)
+{
+	void __iomem *con = ioremap(USBPLL_CON0_PADDR, 8);
+	u32 v0, v1;
+
+	if (!con)
+		return;
+	/*
+	 * The WPLL sits in the WLBT power domain: EN/AFC_START did not latch with WLBT off (m29).
+	 * Power the domain (PMU WIFI_CTRL_NS WIFI_PWRON, 3.18 scsc platform_mif.c), no firmware.
+	 */
+	if (pmu) {
+		u32 ns = readl(pmu + 0x140), st = readl(pmu + 0x148);
+
+		pr_info("j3-bringup: WIFI_CTRL_NS=0x%08x WIFI_STAT=0x%08x (before)\n", ns, st);
+		if (!(ns & BIT(1))) {
+			writel(ns | BIT(1), pmu + 0x140);	/* WIFI_PWRON */
+			mdelay(5);
+		}
+		pr_info("j3-bringup: WIFI_CTRL_NS=0x%08x WIFI_STAT=0x%08x (after PWRON)\n",
+			readl(pmu + 0x140), readl(pmu + 0x148));
+	}
+	v0 = readl(con);
+	v1 = readl(con + 4);
+	pr_info("j3-bringup: USBPLL_CON0=0x%08x CON1=0x%08x (before)\n", v0, v1);
+	if (!(v0 & USBPLL_WPLL_EN)) {
+		v0 = (v0 | USBPLL_WPLL_SEL) & ~USBPLL_WPLL_FREF_SEL;	/* AP control, 26 MHz ref */
+		writel(v0, con);
+		v0 |= USBPLL_WPLL_EN;
+		writel(v0, con);
+		udelay(20);		/* power settle */
+		v0 |= USBPLL_WPLL_AFC_START;
+		writel(v0, con);
+		udelay(60);		/* clock stabilisation */
+	}
+	pr_info("j3-bringup: USBPLL_CON0=0x%08x CON1=0x%08x (after)\n", readl(con), readl(con + 4));
+	iounmap(con);
+}
+
+/*
+ * Bring-up USB: the SM5504 MUIC driver that reports VBUS on the J3 is not ported yet, so tell the
+ * DWC3 glue that a cable is present (the phone is always tested on USB).
+ */
+int dwc3_exynos_vbus_event(struct device *dev, bool vbus_active);
+
+static void j3_usb_kick_fn(struct work_struct *w)
+{
+	struct device_node *np = of_find_compatible_node(NULL, NULL, "samsung,exynos-dwusb");
+	struct platform_device *pdev = np ? of_find_device_by_node(np) : NULL;
+	int ret = -ENODEV;
+
+	if (pdev)
+		ret = dwc3_exynos_vbus_event(&pdev->dev, true);
+	pr_info("j3-bringup: USB VBUS kick on %s: %d\n", np ? np->full_name : "(no dwusb node)", ret);
+	of_node_put(np);
+}
+static DECLARE_DELAYED_WORK(j3_usb_kick, j3_usb_kick_fn);
+
+static int __init j3_usb_kick_init(void)
+{
+	if (IS_ENABLED(CONFIG_USB_DWC3_EXYNOS))
+		schedule_delayed_work(&j3_usb_kick, 2 * HZ);
+	return 0;
+}
+late_initcall_sync(j3_usb_kick_init);
+
 /* console_initcall: runs in console_init(), before every early_initcall (ioremap works by then) */
 console_initcall(j3_bringup_init);

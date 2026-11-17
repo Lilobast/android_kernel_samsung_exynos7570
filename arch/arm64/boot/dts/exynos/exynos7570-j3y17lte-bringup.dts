@@ -60,6 +60,89 @@
 		clock-output-names = "j3_mmc0_ciu";
 	};
 
+	/*
+	 * USB stand-ins. usb_pll (WPLL) runs at 20 MHz from the mx140 Wi-Fi chip's clock output
+	 * (3.18: request_extrefclk -> mx140_clk20mhz_request); whether it runs without the SCSC
+	 * driver is exactly what this test checks. Bus gates are on from S-Boot.
+	 */
+	clk_usb_pll: clock-usb-pll {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <20000000>;
+		clock-output-names = "j3_usb_pll";
+	};
+	clk_usb_bus: clock-usb-bus {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <100000000>;
+		clock-output-names = "j3_usb_bus";
+	};
+
+	pmu_system_controller: system-controller@11c80000 {
+		compatible = "samsung,exynos7570-pmu", "syscon";
+		reg = <0x0 0x11C80000 0x10000>;
+	};
+
+	/* USB 2.0 DRD PHY (3.18: samsung,exynos7570-usbdrd-phy, version 0x210, refclk 20 MHz core clock) */
+	usbdrd_phy0: phy@135c0000 {
+		compatible = "samsung,exynos-usbdrd-phy";
+		reg = <0x0 0x135c0000 0x100>;
+		clocks = <&clk_usb_pll>, <&clk_usb_bus>;
+		clock-names = "usb_pll", "aclk";
+		samsung,pmu-syscon = <&pmu_system_controller>;
+		pmu_offset = <0x704>;		/* EXYNOS_USBDEV_PHY_CONTROL */
+		pmu_offset_dp = <0x704>;
+		pmu_mask = <0x2>;		/* EXYNOS_USB2PHY_ENABLE */
+		phy_version = <0x210>;
+		phyclk_mux = "none";
+		phy_refclk = "usb_pll";
+		has_other_phy = <0>;
+		has_combo_phy = <0>;
+		sub_phy_version = <0x400>;
+		ip_type = <0>;
+		phy_refsel_clockcore = <1>;
+		phy_refsel_ext_osc = <0>;
+		phy_refsel_xtal = <0>;
+		phy_refsel_diff_pad = <0>;
+		phy_refsel_diff_internal = <0>;
+		phy_refsel_diff_single = <0>;
+		use_io_for_ovc = <0>;
+		common_block_disable = <1>;
+		is_not_vbus_pad = <1>;
+		used_phy_port = <0>;
+		#phy-cells = <1>;
+		ranges;
+		status = "okay";
+	};
+
+	udc: usb@13600000 {
+		compatible = "samsung,exynos-dwusb";
+		reg = <0x0 0x13600000 0x10000>;
+		clocks = <&clk_usb_bus>, <&clk_usb_bus>;
+		clock-names = "aclk", "sclk";
+		#address-cells = <2>;
+		#size-cells = <1>;
+		ranges;
+		status = "okay";
+
+		usbdrd_dwc3: dwc3 {
+			compatible = "synopsys,dwc3";
+			reg = <0x0 0x13600000 0x10000>;
+			interrupts = <0 230 4>;
+			maximum-speed = "high-speed";
+			dr_mode = "otg";
+			tx-fifo-resize = <0>;
+			adj-sof-accuracy = <0>;
+			is_not_vbus_pad = <1>;
+			enable_sprs_transfer = <1>;
+			phys = <&usbdrd_phy0 0>, <&usbdrd_phy0 1>;
+			phy-names = "usb2-phy", "usb3-phy";
+			xhci_l2_support = <0>;
+			usb_audio_offloading = <0>;
+			ldos = <0>;	/* J3: USB rails always on, no PMIC LDOs to switch (850: 3) */
+		};
+	};
+
 	chosen {
 		/* the bootloader replaces bootargs and fills in the initrd */
 		#address-cells = <2>;

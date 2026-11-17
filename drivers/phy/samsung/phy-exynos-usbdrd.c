@@ -1537,6 +1537,8 @@ static void exynos_usbdrd_pipe3_ilbk(struct exynos_usbdrd_phy *phy_drd)
 static int exynos_usbdrd_pipe3_vendor_set(struct exynos_usbdrd_phy *phy_drd,
 							int is_enable, int is_cancel)
 {
+	if (!phy_drd->usb3_irq_wakeup)
+		return 0;	/* no SS ReWA interrupt on this SoC */
 	if (is_cancel == 0) {
 		dev_info(phy_drd->dev, "%s - SS ReWA Enable\n",__func__);
 		phy_exynos_usb3p1_u3_rewa_enable(&phy_drd->usbphy_info, 0);
@@ -1554,6 +1556,9 @@ static int exynos_usbdrd_utmi_vendor_set(struct exynos_usbdrd_phy *phy_drd,
 							int is_enable, int is_cancel)
 {
 	int ret = 0;
+
+	if (!phy_drd->irq_wakeup)
+		return 0;	/* no ReWA interrupts on this SoC */
 
 	dev_info(phy_drd->dev, "rewa irq : %d, enable: %d, cancel: %d\n",
 			phy_drd->is_irq_enabled, is_enable, is_cancel);
@@ -1647,6 +1652,9 @@ static void exynos_usbdrd_utmi_tune(struct exynos_usbdrd_phy *phy_drd,
 	int i;
 
 	dev_info(phy_drd->dev, "%s\n", __func__);
+
+	if (!hs_tune_param)
+		return;		/* no "hs_tune" table in the DT (e.g. j3y17lte bring-up) */
 
 	if (phy_state >= OTG_STATE_A_IDLE) {
 		/* for host mode */
@@ -2047,6 +2055,12 @@ static int exynos_usbdrd_phy_probe(struct platform_device *pdev)
 	phy_drd->drv_data = drv_data;
 
 	phy_drd->irq_wakeup = platform_get_irq(pdev, 0);
+	if (phy_drd->irq_wakeup < 0) {
+		/* e.g. Exynos 7570: no PHY wakeup/connection interrupts, so no ReWA */
+		dev_info(dev, "no PHY interrupts, remote wakeup (ReWA) disabled\n");
+		phy_drd->irq_wakeup = phy_drd->irq_conn = phy_drd->usb3_irq_wakeup = 0;
+		goto skip_phy_irqs;
+	}
 	irq_set_status_flags(phy_drd->irq_wakeup, IRQ_NOAUTOEN);
 	ret = devm_request_irq(dev, phy_drd->irq_wakeup, exynos_usbdrd_phy_wakeup_interrupt,
 			0, "phydrd-wakeup", phy_drd);
@@ -2081,6 +2095,7 @@ static int exynos_usbdrd_phy_probe(struct platform_device *pdev)
 	} else {
 		irq_set_irq_wake(phy_drd->usb3_irq_wakeup, 1);
 	}
+skip_phy_irqs:
 
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
 	phy_drd->reg_phy = devm_ioremap_resource(dev, res);

@@ -16,10 +16,12 @@
  * u32 physical write pointer at header + 0x200, magic at the ring end on wrap.
  */
 #include <linux/console.h>
+#include <linux/delay.h>
 #include <linux/init.h>
 #include <linux/io.h>
 #include <linux/kernel.h>
 #include <linux/notifier.h>
+#include <linux/pm.h>
 #include <linux/reboot.h>
 #include <linux/spinlock.h>
 #include <linux/string.h>
@@ -119,6 +121,23 @@ static struct notifier_block j3_restart_nb = {
 	.priority	= 192,	/* above PSCI (v0.1 here has no SYSTEM_RESET anyway) */
 };
 
+/*
+ * Runs before every other panic notifier (Samsung sec_debug / debug-snapshot would pick
+ * upload mode). printk has already copied the panic message into the ring by now.
+ */
+static int j3_panic(struct notifier_block *nb, unsigned long ev, void *msg)
+{
+	pr_emerg("j3-bringup: panic -> reset into recovery\n");
+	mdelay(200);
+	j3_restart(NULL, 0, "recovery");
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block j3_panic_nb = {
+	.notifier_call	= j3_panic,
+	.priority	= INT_MAX,
+};
+
 static void j3_power_off(void)
 {
 	pr_emerg("j3-bringup: power off (PS_HOLD low)\n");
@@ -140,6 +159,7 @@ static int __init j3_bringup_init(void)
 	if (pmu) {
 		j3_set_reason(SEC_RESET_REASON_RECOVERY);
 		register_restart_handler(&j3_restart_nb);
+		atomic_notifier_chain_register(&panic_notifier_list, &j3_panic_nb);
 		if (!pm_power_off)
 			pm_power_off = j3_power_off;
 	}

@@ -247,6 +247,7 @@ int exynos_atomic_commit(struct drm_device *dev, struct drm_atomic_state *state,
 extern struct platform_driver fimd_driver;
 extern struct platform_driver exynos5433_decon_driver;
 extern struct platform_driver decon_driver;
+extern struct platform_driver exynos7570_decon_driver;
 extern struct platform_driver dp_driver;
 extern struct platform_driver dsi_driver;
 extern struct platform_driver mixer_driver;

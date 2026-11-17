@@ -164,6 +164,7 @@
 		 * 0x67000000, 720x1280). Until decon_7570 is ported, draw the console on it.
 		 */
 		framebuffer@67000000 {
+			status = "disabled";	/* Exynos DRM (decon7570) scans out now */
 			compatible = "simple-framebuffer";
 			reg = <0x0 0x67000000 0x384000>;
 			width = <720>;
@@ -450,3 +451,4 @@
 #include "exynos7570-pinctrl.dtsi"
 #include "exynos7570-j3y17lte-pmic.dtsi"
 #include "exynos7570-j3y17lte-battery.dtsi"
+#include "exynos7570-j3y17lte-display.dtsi"

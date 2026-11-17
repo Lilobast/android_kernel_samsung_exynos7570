@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Galaxy J3 2017 display: DECON-INT @14830000 (exynos7570-rev01.dtsi decon_fb).
+ * Stage D1: Exynos DRM takes over the video-mode pipeline started by S-Boot
+ * (DSIM @14800000 + TD4100 panel untouched until the DSIM/panel port).
+ */
+
+/ {
+	decon: decon@14830000 {
+		compatible = "samsung,exynos7570-decon";
+		reg = <0x0 0x14830000 0x8000>;
+		interrupts = <0 201 4>, <0 202 4>, <0 203 4>;
+		interrupt-names = "fifo", "vsync", "lcd_sys";
+		clocks = <&clock 703>;		/* dispaud_decon */
+		clock-names = "decon_core";
+		samsung,width-mm = <62>;	/* 5.0" 720x1280 TD4100 */
+		samsung,height-mm = <110>;
+	};
+};

@@ -84,3 +84,13 @@ CONFIG_CHARGER_S2MPU06=y
 CONFIG_FUELGAUGE_S2MPU06=y
 # J3 cable detection: SM5504 MUIC on I2C_MUIC (the A21s S2MU106 MUIC is not on this board)
 CONFIG_MUIC_SM5504=y
+# Display: Exynos DRM with the 7570 DECON (stage D1: bootloader takeover), fbdev emulation for the console
+CONFIG_DRM_EXYNOS=y
+CONFIG_DRM_EXYNOS7570_DECON=y
+# CONFIG_DRM_EXYNOS_FIMD is not set
+# CONFIG_DRM_EXYNOS5433_DECON is not set
+# CONFIG_DRM_EXYNOS7_DECON is not set
+# CONFIG_DRM_EXYNOS_MIXER is not set
+# CONFIG_DRM_EXYNOS_VIDI is not set
+# CONFIG_DRM_EXYNOS_G2D is not set
+# CONFIG_DRM_EXYNOS_IPP is not set

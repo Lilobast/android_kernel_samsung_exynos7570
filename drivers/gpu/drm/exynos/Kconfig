@@ -35,6 +35,13 @@ config DRM_EXYNOS7_DECON
 	help
 	  Choose this option if you want to use Exynos DECON for DRM.
 
+config DRM_EXYNOS7570_DECON
+	bool "DECON on Exynos 7570"
+	depends on !FB_S3C
+	help
+	  DECON (DECON-INT) display controller of the Exynos 7570. Bring-up
+	  stage: takes over the video-mode pipeline started by the bootloader.
+
 config DRM_EXYNOS_MIXER
 	bool "Mixer"
 	help

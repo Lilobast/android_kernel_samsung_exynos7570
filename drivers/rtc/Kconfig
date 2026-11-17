@@ -673,6 +673,12 @@ config RTC_DRV_S2MPU10
 	  This driver can also be built as a module. If so, the module
 	  will be called rtc-s2mpu10.
 
+config RTC_DRV_S2MP
+	tristate "Samsung S2MPU06 PMIC RTC"
+	depends on MFD_S2MPU06
+	help
+	  RTC of the Samsung S2MPU06 PMIC (Exynos 7570), from the 3.18 tree.
+
 config RTC_DRV_S2MPU12
 	tristate "Samsung PMIC series RTC"
 	depends on MFD_S2MPU12

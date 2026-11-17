@@ -752,6 +752,12 @@ config KEYBOARD_S2MPU10
 	depends on I2C
 	depends on MFD_S2MPU10
 
+config KEYBOARD_S2MPU06
+	tristate "Samsung S2MPU06 PMIC power key"
+	depends on MFD_S2MPU06
+	help
+	  Power key of the Samsung S2MPU06 PMIC (Exynos 7570), from the 3.18 tree.
+
 config KEYBOARD_S2MPU12
 	tristate "Samsung Electronics S2MPU12 Powerkey Controller"
 	depends on I2C

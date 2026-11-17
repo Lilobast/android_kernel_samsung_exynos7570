@@ -449,3 +449,4 @@
 /* bank nodes and pin groups, unchanged from the 3.18 tree */
 #include "exynos7570-pinctrl.dtsi"
 #include "exynos7570-j3y17lte-pmic.dtsi"
+#include "exynos7570-j3y17lte-battery.dtsi"

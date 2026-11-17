@@ -32,7 +32,7 @@
 #if defined(CONFIG_BATTERY_SAMSUNG_V2)
 #include "../../../../drivers/battery_v2/include/sec_charging_common.h"
 #else
-#include <linux/battery/sec_charging_common.h>
+#include "../../../../drivers/battery/common/sec_charging_common.h"
 #endif
 #endif
 #endif
@@ -52,7 +52,7 @@ typedef struct s2mpu06_charger_platform_data {
 	bool chg_eoc_dualpath;
 	uint32_t is_1MHz_switching:1;
 	/* 2nd full check */
-	sec_battery_full_charged_t full_check_type_2nd;
+	unsigned int full_check_type_2nd;	/* 4.19 sec_battery: SEC_BATTERY_FULLCHARGED_* */
 	int battery_type;
 	/* USA concept - vf and gnd short detection */
 	bool vf_gnd_short_detection;

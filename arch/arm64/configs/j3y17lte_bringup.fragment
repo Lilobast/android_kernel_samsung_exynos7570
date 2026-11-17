@@ -73,3 +73,12 @@ CONFIG_PMUCAL_MOD=y
 CONFIG_EXYNOS_SPEEDY=y
 CONFIG_MFD_S2MPU06=y
 CONFIG_REGULATOR_S2MPU06=y
+CONFIG_KEYBOARD_S2MPU06=y
+CONFIG_RTC_DRV_S2MP=y
+# A21s PMIC RTC: shares rtc-s2mp.h with the S2MPU06 one (different register map)
+# CONFIG_RTC_DRV_S2MPU12 is not set
+# A21s PMIC power key: same exported key-state symbols as the S2MPU06 key driver
+# CONFIG_KEYBOARD_S2MPU12 is not set
+# S2MPU06 charger + fuel gauge on the 4.19 sec_battery framework
+CONFIG_CHARGER_S2MPU06=y
+CONFIG_FUELGAUGE_S2MPU06=y

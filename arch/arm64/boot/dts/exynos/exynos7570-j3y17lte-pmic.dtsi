@@ -50,6 +50,14 @@
 			init_time,year = <117>;
 			init_time,wday = <0>;
 
+			s2mpu06-keys {
+				button@1 {
+					label = "pmic-keys: KEY_POWER";
+					linux,code = <116>;
+					wakeup = <1>;
+				};
+			};
+
 			/*
 			 * Bring-up: regulators whose consumers are not ported yet (eMMC, LCD, touch)
 			 * are always-on, so the regulator core's late cleanup cannot switch them off.

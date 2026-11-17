@@ -1,0 +1,5 @@
+config FUELGAUGE_S2MPU06
+	tristate "S2MPU06 fuelgauge support"
+	depends on MFD_S2MPU06 && BATTERY_SAMSUNG
+	help
+	 Samsung S2MPU06 PMIC fuelgauge (Exynos 7570, Galaxy J3 2017), ported from the 3.18 battery_v2 driver.

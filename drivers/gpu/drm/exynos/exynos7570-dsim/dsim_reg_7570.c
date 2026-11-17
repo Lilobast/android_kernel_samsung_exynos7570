@@ -624,7 +624,7 @@ void dsim_reg_set_vresol(u32 id, u32 vresol)
 
 void dsim_reg_set_hresol(u32 id, u32 hresol, struct decon_lcd *lcd)
 {
-	u32 width, val;
+	u32 width = hresol, val;	/* j3: was uninitialised without MIC */
 
 	if (lcd->mic_enabled) {
 		switch (lcd->mic_ratio) {

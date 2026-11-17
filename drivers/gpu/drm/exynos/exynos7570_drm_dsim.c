@@ -13,12 +13,12 @@
  *   off: panel display-off/sleep-in -> DECON per-frame stop -> DSIM stop,
  *        D-PHY reset + isolation -> panel rails off
  *   on:  panel rails + ISL98611 -> D-PHY, PLL, lanes LP-11, DSIM init ->
- *        panel reset + init table (the first command starts HS clock, video
- *        stream and DECON) -> sleep-out -> display-on -> brightness
+ *        panel reset + init table (the first command starts the HS clock)
+ *        -> sleep-out -> DECON start, 40 ms -> display-on -> brightness
  *
  * Bring-up knobs (kernel command line):
  *   j3_dsim_full_off=0   screen off = panel sleep only, link and DECON stay up
- *   j3_dsim_selftest=N   N automatic fbdev blank/unblank cycles 20 s after
+ *   j3_dsim_selftest=N   N automatic fbdev blank/unblank cycles 5 s after
  *                        boot (alternating sleep-only / full power-off), with
  *                        register dumps in the kernel log
  */
@@ -88,6 +88,7 @@ struct dsim7570 {
 
 	bool				link_on;	/* PLL + lanes up (LP-11 or HS) */
 	bool				hs_on;		/* HS clock + video stream */
+	bool				decon_on;	/* DECON feeding pixels */
 	bool				enabled;
 	bool				sleep_only;	/* last off was panel sleep only */
 
@@ -123,6 +124,21 @@ static void dsim7570_dump(struct dsim7570 *ctx, const char *what)
 		 readl(ctx->regs + DSIM_ESCMODE), ctx->link_on, ctx->hs_on);
 }
 
+/* full DSIM register file (0x00-0xfc), for comparing S-Boot's setup with ours */
+static void dsim7570_regdump(struct dsim7570 *ctx, const char *what)
+{
+	int i;
+
+	for (i = 0; i < 0x100; i += 0x20)
+		dev_info(ctx->dev, "regs %s %02x: %08x %08x %08x %08x %08x %08x %08x %08x\n",
+			 what, i, readl(ctx->regs + i), readl(ctx->regs + i + 4),
+			 readl(ctx->regs + i + 8), readl(ctx->regs + i + 12),
+			 readl(ctx->regs + i + 16), readl(ctx->regs + i + 20),
+			 readl(ctx->regs + i + 24), readl(ctx->regs + i + 28));
+	if (ctx->phy_con)
+		dev_info(ctx->dev, "regs %s phy_con %08x\n", what, readl(ctx->phy_con));
+}
+
 /* D-PHY (M4S4) power, as phy-exynos-mipi.c in 3.18: isolation in the PMU, reset in SYSREG */
 static void dsim7570_phy_power(struct dsim7570 *ctx, bool on)
 {
@@ -144,12 +160,23 @@ static void dsim7570_phy_power(struct dsim7570 *ctx, bool on)
 	}
 }
 
-/* HS clock + video stream on, then DECON output (called with ctx->lock held) */
+/* HS clock + video mode on, DECON not started yet (called with ctx->lock held) */
 static void dsim7570_start_hs(struct dsim7570 *ctx)
 {
 	dsim_reg_start(0, &ctx->dclks, DSIM_LANE_CLOCK | ctx->lanes);
 	ctx->hs_on = true;
+}
+
+/*
+ * DECON output on. As in 3.18 (decon_enable: DSIM enable incl. the panel
+ * init + sleep-out, then decon_reg_start, then td4100_displayon_late: 40 ms,
+ * DISPLAY_ON): the panel must not see pixels while it comes out of reset and
+ * takes its init table, or it does not lock to the stream (random noise).
+ */
+static void dsim7570_start_video(struct dsim7570 *ctx)
+{
 	exynos7570_decon_set_output(true);
+	ctx->decon_on = true;
 }
 
 /* power the link up to LP-11 (3.18 dsim_enable without the panel parts) */
@@ -223,6 +250,11 @@ static ssize_t dsim7570_host_transfer(struct mipi_dsi_host *host,
 	}
 	if (!ctx->hs_on)
 		dsim7570_start_hs(ctx);
+	if (!ctx->decon_on && msg->tx_len &&
+	    ((const u8 *)msg->tx_buf)[0] == MIPI_DCS_SET_DISPLAY_ON) {
+		dsim7570_start_video(ctx);
+		msleep(40);
+	}
 
 	dsim_reg_clear_int(0, DSIM_INTSRC_SFR_PH_FIFO_EMPTY |
 			      DSIM_INTSRC_SFR_PL_FIFO_EMPTY);
@@ -329,10 +361,13 @@ static void dsim7570_enable(struct drm_encoder *encoder)
 	mutex_lock(&ctx->lock);
 	if (!ctx->hs_on)
 		dsim7570_start_hs(ctx);
+	if (!ctx->decon_on)
+		dsim7570_start_video(ctx);	/* no panel / no DISPLAY_ON sent */
 	mutex_unlock(&ctx->lock);
 
 	ctx->enabled = true;
 	dsim7570_dump(ctx, "on");
+	dsim7570_regdump(ctx, "reinit");
 }
 
 static void dsim7570_disable(struct drm_encoder *encoder)
@@ -353,6 +388,7 @@ static void dsim7570_disable(struct drm_encoder *encoder)
 	}
 
 	exynos7570_decon_set_output(false);
+	ctx->decon_on = false;
 
 	mutex_lock(&ctx->lock);
 	dsim7570_link_down(ctx);
@@ -423,6 +459,39 @@ static void dsim7570_selftest_blank(struct dsim7570 *ctx, int blank)
 		dev_err(ctx->dev, "selftest: fb_blank(%d) = %d\n", blank, ret);
 }
 
+/* in the DECON driver with the j3_decon_diag code (bring-up only) */
+void __weak exynos7570_decon_debug_dump(const char *what)
+{
+}
+
+/*
+ * After a wake: how much of fb0 is non-black (sampled), then fill it with a
+ * per-cycle colour so a watcher can tell which wake showed a picture.
+ */
+static void dsim7570_selftest_mark(struct dsim7570 *ctx, int cycle, bool fill)
+{
+	static const u32 colour[] = { 0x00ff0000, 0x0000ff00, 0x000000ff, 0x00ffffff };
+	static const char * const name[] = { "red", "green", "blue", "white" };
+	struct fb_info *info = registered_fb[0];
+	u32 *p, n, nonzero = 0, i;
+
+	if (!info || !info->screen_base)
+		return;
+	p = (u32 *)info->screen_base;
+	n = info->fix.smem_len / 4;
+	for (i = 0; i < n; i += 97)
+		if (p[i] & 0x00ffffff)
+			nonzero++;
+	dev_info(ctx->dev, "selftest %d: fb0 %u%% non-black%s%s\n",
+		 cycle + 1, nonzero * 100 / (n / 97 + 1),
+		 fill ? ", filling " : "", fill ? name[cycle & 3] : "");
+	if (fill) {
+		memset32(p, colour[cycle & 3], n);
+		wmb();
+	}
+	exynos7570_decon_debug_dump(fill ? "selftest wake" : "selftest start");
+}
+
 static void dsim7570_selftest_fn(struct work_struct *work)
 {
 	struct dsim7570 *ctx = container_of(to_delayed_work(work),
@@ -430,6 +499,16 @@ static void dsim7570_selftest_fn(struct work_struct *work)
 	bool full_saved = dsim7570_full_off;
 	u32 l[3];
 	int i, k;
+
+	/*
+	 * Phases a watcher can follow: red baseline (no blanking), then per
+	 * cycle dark 3 s -> colour (green = sleep-only wake, blue = full wake,
+	 * repeating), white at the end.
+	 */
+	dsim7570_selftest_mark(ctx, -1, false);
+	dev_info(ctx->dev, "selftest: baseline red\n");
+	dsim7570_selftest_mark(ctx, 0, true);
+	msleep(10000);
 
 	for (i = 0; i < dsim7570_selftest; i++) {
 		dsim7570_full_off = i & 1;
@@ -440,6 +519,7 @@ static void dsim7570_selftest_fn(struct work_struct *work)
 		dev_info(ctx->dev, "selftest %d/%d: on\n", i + 1, dsim7570_selftest);
 		dsim7570_selftest_blank(ctx, FB_BLANK_UNBLANK);
 		msleep(200);
+		dsim7570_selftest_mark(ctx, 1 + (i & 1), true);	/* green / blue */
 		for (k = 0; k < 3; k++) {
 			l[k] = exynos7570_decon_read_linecnt();
 			usleep_range(3000, 4000);
@@ -448,8 +528,9 @@ static void dsim7570_selftest_fn(struct work_struct *work)
 			 i + 1, dsim7570_selftest, l[0], l[1], l[2],
 			 (l[0] != l[1] || l[1] != l[2]) ? "streaming" : "STALLED");
 		dsim7570_dump(ctx, "selftest");
-		msleep(3000);
+		msleep(10000);
 	}
+	dsim7570_selftest_mark(ctx, 3, true);	/* white: done */
 	dsim7570_full_off = full_saved;
 	dev_info(ctx->dev, "selftest done\n");
 }
@@ -580,7 +661,7 @@ static int dsim7570_bind(struct device *dev, struct device *master, void *data)
 		drm_panel_attach(ctx->panel, &ctx->connector);
 
 	if (dsim7570_selftest > 0)
-		schedule_delayed_work(&ctx->selftest_work, 20 * HZ);
+		schedule_delayed_work(&ctx->selftest_work, 5 * HZ);
 	return 0;
 }
 
@@ -652,8 +733,9 @@ static int dsim7570_probe(struct platform_device *pdev)
 
 	if (dsim_read_mask(0, DSIM_CLKCTRL, DSIM_CLKCTRL_TX_REQUEST_HSCLK)) {
 		/* S-Boot pipeline: adopt it, the first DRM enable is a no-op */
-		ctx->link_on = ctx->hs_on = ctx->enabled = true;
+		ctx->link_on = ctx->hs_on = ctx->decon_on = ctx->enabled = true;
 		dsim7570_dump(ctx, "boot (adopted)");
+		dsim7570_regdump(ctx, "sboot");
 	} else {
 		dsim7570_dump(ctx, "boot (link off)");
 	}

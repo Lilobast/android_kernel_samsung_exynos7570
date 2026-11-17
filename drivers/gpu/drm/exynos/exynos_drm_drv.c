@@ -403,6 +403,14 @@ static int exynos_drm_bind(struct device *dev)
 	if (ret < 0)
 		goto err_cleanup_fbdev;
 
+	/*
+	 * fbdev was set up before drm_dev_register(), so its initial modeset
+	 * ran while the connectors were not registered yet and the atomic core
+	 * refused it ("[CONNECTOR:..] is not registered"): no CRTC enable, no
+	 * plane update, the display kept the bootloader's window. Redo it now.
+	 */
+	drm_kms_helper_hotplug_event(drm);
+
 	return 0;
 
 err_cleanup_fbdev:

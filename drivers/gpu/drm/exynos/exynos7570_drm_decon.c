@@ -24,6 +24,11 @@
 #include <linux/component.h>
 #include <linux/interrupt.h>
 #include <linux/iopoll.h>
+#include <linux/dma-mapping.h>
+#include <linux/fb.h>
+#include <linux/mm.h>
+#include <linux/vmalloc.h>
+#include <linux/workqueue.h>
 #include <linux/kernel.h>
 #include <linux/of.h>
 #include <linux/of_device.h>
@@ -384,6 +389,142 @@ u32 exynos7570_decon_read_linecnt(void)
 	return ctx ? VIDCON1_LINECNT_GET(dc_read(ctx, VIDCON1(0))) : 0;
 }
 
+/*
+ * Bring-up visual diagnostic (cmdline j3_decon_diag=1), for "noise on the
+ * panel": 15 s after boot window 0 is shown, 8 s each, from
+ *   1 the DRM fbdev buffer filled red by the CPU
+ *   2 the S-Boot splash buffer at 0x67000000
+ *   3 a page-allocator buffer filled green
+ *   4 the same buffer with 8 vertical colour bars
+ * then the DRM buffer again. Addresses and window registers are logged.
+ */
+static int decon7570_diag;
+
+static int __init decon7570_setup_diag(char *s)
+{
+	return kstrtoint(s, 0, &decon7570_diag) ? 0 : 1;
+}
+__setup("j3_decon_diag=", decon7570_setup_diag);
+
+static void decon7570_diag_dump(struct decon7570_context *ctx, const char *what)
+{
+	dev_info(ctx->dev,
+		 "diag %s: VIDCON0 %08x WINCON0 %08x WINCHMAP0 %08x WIN_MAP0 %08x ADD0 %08x WHOLE %u x %u OFF %u,%u OSD_A %08x OSD_B %08x SHADOWCON %08x\n",
+		 what, dc_read(ctx, VIDCON0), dc_read(ctx, WINCON(0)),
+		 dc_read(ctx, WINCHMAP0), dc_read(ctx, WIN_MAP(0)),
+		 dc_read(ctx, VIDW_ADD0(0)), dc_read(ctx, VIDW_WHOLE_X(0)),
+		 dc_read(ctx, VIDW_WHOLE_Y(0)), dc_read(ctx, VIDW_OFFSET_X(0)),
+		 dc_read(ctx, VIDW_OFFSET_Y(0)), dc_read(ctx, VIDOSD_A(0)),
+		 dc_read(ctx, VIDOSD_B(0)), dc_read(ctx, SHADOWCON));
+}
+
+/* for the DSIM selftest */
+void exynos7570_decon_debug_dump(const char *what)
+{
+	if (decon7570_the_ctx)
+		decon7570_diag_dump(decon7570_the_ctx, what);
+}
+
+static void decon7570_diag_point(struct decon7570_context *ctx, u32 addr,
+				 const char *what)
+{
+	decon7570_shadow_protect_win(ctx, 0, true);
+	dc_write(ctx, VIDW_ADD0(0), addr);
+	decon7570_shadow_protect_win(ctx, 0, false);
+	decon7570_update(ctx);
+	msleep(50);
+	decon7570_diag_dump(ctx, what);
+}
+
+static void decon7570_diag_fn(struct work_struct *work)
+{
+	struct decon7570_context *ctx = decon7570_the_ctx;
+	struct fb_info *info = registered_fb[0];
+	const u32 bars[8] = { 0xffffff, 0xffff00, 0x00ffff, 0x00ff00,
+			      0xff00ff, 0xff0000, 0x0000ff, 0x000000 };
+	u32 drm_addr, w, h, x, y, *p;
+	size_t size;
+	void *buf;
+	dma_addr_t dma;
+	struct page *pg;
+
+	if (!ctx || !info) {
+		pr_err("decon7570 diag: no decon or fb0\n");
+		return;
+	}
+	w = dc_read(ctx, VIDW_WHOLE_X(0));
+	h = dc_read(ctx, VIDW_WHOLE_Y(0));
+	if (!w || !h || w > 4096 || h > 4096) {
+		w = 720;
+		h = 1280;
+	}
+	size = (size_t)w * h * 4;
+	drm_addr = dc_read(ctx, VIDW_ADD0(0));
+	pg = is_vmalloc_addr(info->screen_base) ?
+		vmalloc_to_page(info->screen_base) : virt_to_page(info->screen_base);
+	dev_info(ctx->dev,
+		 "diag: fb0 screen_base %px (phys of first page %pa) smem_start %lx len %u, fb %ux%u bpp %u line %u, DECON ADD0 %08x\n",
+		 info->screen_base, &(phys_addr_t){ page_to_phys(pg) },
+		 info->fix.smem_start, info->fix.smem_len, info->var.xres,
+		 info->var.yres, info->var.bits_per_pixel, info->fix.line_length,
+		 drm_addr);
+	if (is_vmalloc_addr(info->screen_base)) {
+		/* contiguous? compare the physical address of every page */
+		unsigned long off, breaks = 0;
+		phys_addr_t first = page_to_phys(pg);
+
+		for (off = PAGE_SIZE; off < info->fix.smem_len; off += PAGE_SIZE)
+			if (page_to_phys(vmalloc_to_page(info->screen_base + off)) !=
+			    first + off)
+				breaks++;
+		dev_info(ctx->dev, "diag: fb0 pages %s (%lu discontinuities)\n",
+			 breaks ? "NOT physically contiguous" : "contiguous", breaks);
+	}
+	decon7570_diag_dump(ctx, "start");
+
+	dev_info(ctx->dev, "diag phase 1: fb0 red\n");
+	memset32((u32 *)info->screen_base, 0x00ff0000,
+		 min_t(size_t, info->fix.smem_len, size) / 4);
+	wmb();
+	decon7570_diag_dump(ctx, "phase1");
+	msleep(8000);
+
+	dev_info(ctx->dev, "diag phase 2: S-Boot splash 0x67000000\n");
+	decon7570_diag_point(ctx, 0x67000000, "phase2");
+	msleep(8000);
+
+	buf = alloc_pages_exact(size, GFP_KERNEL | __GFP_ZERO);
+	if (!buf) {
+		dev_err(ctx->dev, "diag: no %zu byte buffer\n", size);
+		goto restore;
+	}
+	memset32(buf, 0x0000ff00, size / 4);
+	dma = dma_map_single(ctx->dev, buf, size, DMA_TO_DEVICE);
+	dev_info(ctx->dev, "diag phase 3: green page buffer phys %pa dma %pad\n",
+		 &(phys_addr_t){ virt_to_phys(buf) }, &dma);
+	decon7570_diag_point(ctx, (u32)virt_to_phys(buf), "phase3");
+	msleep(8000);
+
+	dma_unmap_single(ctx->dev, dma, size, DMA_TO_DEVICE);
+	p = buf;
+	for (y = 0; y < h; y++)
+		for (x = 0; x < w; x++)
+			p[y * w + x] = bars[x * 8 / w];
+	dma = dma_map_single(ctx->dev, buf, size, DMA_TO_DEVICE);
+	dev_info(ctx->dev, "diag phase 4: colour bars\n");
+	decon7570_diag_point(ctx, (u32)virt_to_phys(buf), "phase4");
+	msleep(8000);
+	dma_unmap_single(ctx->dev, dma, size, DMA_TO_DEVICE);
+
+restore:
+	decon7570_diag_point(ctx, drm_addr, "restored");
+	if (buf)
+		free_pages_exact(buf, size);
+	dev_info(ctx->dev, "diag done\n");
+}
+
+static DECLARE_DELAYED_WORK(decon7570_diag_work, decon7570_diag_fn);
+
 static irqreturn_t decon7570_irq_handler(int irq, void *dev_id)
 {
 	struct decon7570_context *ctx = dev_id;
@@ -624,6 +765,8 @@ static int decon7570_probe(struct platform_device *pdev)
 		goto err_pm;
 
 	decon7570_the_ctx = ctx;
+	if (decon7570_diag)
+		schedule_delayed_work(&decon7570_diag_work, 15 * HZ);
 	dev_info(dev, "output: %s\n", ctx->fixed_output ?
 		 "D1 fixed (bootloader DSI link)" : "7570 DSIM driver");
 	return 0;

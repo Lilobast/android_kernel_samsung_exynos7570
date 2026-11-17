@@ -63,6 +63,36 @@ static DEFINE_RAW_SPINLOCK(j3_log_lock);
 /* While bringing up, every reset should end in TWRP. */
 static bool j3_reset_to_recovery = true;
 
+/*
+ * Progress marker for setup_arch() before any console exists (needs early_ioremap_init()).
+ * Appends "<s>\n" at the ring write pointer left by head.S.
+ */
+void __init j3_early_mark(const char *s)
+{
+	void __iomem *hdr;
+	u8 __iomem *pg;
+	size_t n = strlen(s), off, i;
+	u32 p;
+
+	hdr = early_ioremap(ESS_HDR_PADDR, ESS_HDR_SIZE);
+	if (!hdr)
+		return;
+	p = readl_relaxed(hdr + ESS_OFF_LAST_LOGBUF);
+	if (p >= LOG_PADDR && p + n + 1 <= LOG_PADDR + SZ_4K) {
+		pg = early_ioremap(p & PAGE_MASK, 2 * PAGE_SIZE);
+		if (pg) {
+			off = p & ~PAGE_MASK;
+			for (i = 0; i < n; i++)
+				writeb_relaxed(s[i], pg + off + i);
+			writeb_relaxed('\n', pg + off + n);
+			writel_relaxed(p + n + 1, hdr + ESS_OFF_LAST_LOGBUF);
+			dsb(sy);
+			early_iounmap(pg, 2 * PAGE_SIZE);
+		}
+	}
+	early_iounmap(hdr, ESS_HDR_SIZE);
+}
+
 /* ---- earlycon: from setup_arch (parse_early_param) until early_initcall ---- */
 static void __iomem *early_hdr;
 static u8 __iomem *early_log;
@@ -86,7 +116,7 @@ static int __init j3_early_setup(struct earlycon_device *dev, const char *opt)
 		return -ENOMEM;
 	/* continue after the head.S marker (or start the ring fresh) */
 	p = readl_relaxed(early_hdr + ESS_OFF_LAST_LOGBUF);
-	log_pos = (p >= LOG_PADDR && p < LOG_PADDR + 64) ? p - LOG_PADDR : 0;
+	log_pos = (p >= LOG_PADDR && p < LOG_PADDR + SZ_4K) ? p - LOG_PADDR : 0;
 	dev->con->write = j3_early_write;
 	early_con = dev->con;
 	return 0;
@@ -203,7 +233,7 @@ static int __init j3_bringup_init(void)
 			/* no earlycon: start after the head.S marker, replay the whole log */
 			u32 p = readl_relaxed(ess_hdr + ESS_OFF_LAST_LOGBUF);
 
-			log_pos = (p >= LOG_PADDR && p < LOG_PADDR + 64) ? p - LOG_PADDR : 0;
+			log_pos = (p >= LOG_PADDR && p < LOG_PADDR + SZ_4K) ? p - LOG_PADDR : 0;
 			j3_log_console.flags |= CON_PRINTBUFFER;
 		}
 		writeq_relaxed(0, log_buf + LOG_SIZE - 8);

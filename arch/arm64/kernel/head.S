@@ -120,6 +120,22 @@ pe_header:
 	 *  x24        __primary_switch() .. relocate_kernel()
 	 *                                        current RELR displacement
 	 */
+	/*
+	 * Galaxy J3 bring-up: append an 8-byte text marker to the exynos-snapshot log ring
+	 * (MMU off only). Clobbers x8-x10.
+	 */
+	.macro	j3_mark, val
+#ifdef CONFIG_J3_BRINGUP
+	ldr	x8, =0x46600200
+	ldr	w9, [x8]			// physical write pointer
+	ldr	x10, =\val
+	str	x10, [x9]
+	add	w9, w9, #8
+	str	w9, [x8]
+	dsb	sy
+#endif
+	.endm
+
 ENTRY(stext)
 	bl	preserve_boot_args
 #ifdef CONFIG_J3_BRINGUP
@@ -144,6 +160,7 @@ ENTRY(stext)
 	and	x23, x23, MIN_KIMG_ALIGN - 1	// KASLR offset, defaults to 0
 	bl	set_cpu_boot_mode_flag
 	bl	__create_page_tables
+	j3_mark	0x0a626174703a334a		// "J3:ptab\n"
 	/*
 	 * The following calls CPU setup code, see arch/arm64/mm/proc.S for
 	 * details.
@@ -151,6 +168,7 @@ ENTRY(stext)
 	 * the TCR will have been set.
 	 */
 	bl	__cpu_setup			// initialise processor
+	j3_mark	0x0a737570633a334a		// "J3:cpus\n" (x0 = SCTLR, kept)
 	b	__primary_switch
 ENDPROC(stext)
 

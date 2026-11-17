@@ -333,6 +333,12 @@ arch_initcall(reserve_memblock_reserved_regions);
 
 u64 __cpu_logical_map[NR_CPUS] = { [0 ... NR_CPUS-1] = INVALID_HWID };
 
+#ifdef CONFIG_J3_BRINGUP
+void __init j3_early_mark(const char *s);	/* drivers/soc/samsung/j3-bringup.c */
+#else
+static inline void j3_early_mark(const char *s) { }
+#endif
+
 void __init setup_arch(char **cmdline_p)
 {
 	init_mm.start_code = (unsigned long) _text;
@@ -344,8 +350,10 @@ void __init setup_arch(char **cmdline_p)
 
 	early_fixmap_init();
 	early_ioremap_init();
+	j3_early_mark("J3:eiom");
 
 	setup_machine_fdt(__fdt_pointer);
+	j3_early_mark("J3:fdt");
 
 	/*
 	 * Initialise the static keys early as they may be enabled by the
@@ -353,6 +361,7 @@ void __init setup_arch(char **cmdline_p)
 	 */
 	jump_label_init();
 	parse_early_param();
+	j3_early_mark("J3:parm");
 
 	/*
 	 * Unmask asynchronous aborts and fiq after bringing up possible

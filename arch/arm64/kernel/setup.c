@@ -335,8 +335,10 @@ u64 __cpu_logical_map[NR_CPUS] = { [0 ... NR_CPUS-1] = INVALID_HWID };
 
 #ifdef CONFIG_J3_BRINGUP
 void __init j3_early_mark(const char *s);	/* drivers/soc/samsung/j3-bringup.c */
+void __init j3_phys_mark(const char *s);
 #else
 static inline void j3_early_mark(const char *s) { }
+static inline void j3_phys_mark(const char *s) { }
 #endif
 
 void __init setup_arch(char **cmdline_p)
@@ -348,8 +350,11 @@ void __init setup_arch(char **cmdline_p)
 
 	*cmdline_p = boot_command_line;
 
+	j3_phys_mark("P:sarch");
 	early_fixmap_init();
+	j3_phys_mark("P:fixm");
 	early_ioremap_init();
+	j3_phys_mark("P:eiom");
 	j3_early_mark("J3:eiom");
 
 	setup_machine_fdt(__fdt_pointer);

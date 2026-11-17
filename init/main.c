@@ -575,11 +575,18 @@ static void __init mm_init(void)
 	pti_init();
 }
 
+#ifdef CONFIG_J3_BRINGUP
+void __init j3_phys_mark(const char *s);	/* drivers/soc/samsung/j3-bringup.c */
+#endif
+
 asmlinkage __visible void __init start_kernel(void)
 {
 	char *command_line;
 	char *after_dashes;
 
+#ifdef CONFIG_J3_BRINGUP
+	j3_phys_mark("P:skern");
+#endif
 	set_memsize_kernel_type(MEMSIZE_KERNEL_OTHERS);
 	set_task_stack_end_magic(&init_task);
 	smp_setup_processor_id();

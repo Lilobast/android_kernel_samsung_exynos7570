@@ -30,6 +30,7 @@
 #include <linux/sizes.h>
 #include <linux/spinlock.h>
 #include <linux/string.h>
+#include <asm/cacheflush.h>
 #include <asm/early_ioremap.h>
 
 #define ESS_HDR_PADDR		0x46600000UL
@@ -62,6 +63,30 @@ static DEFINE_RAW_SPINLOCK(j3_log_lock);
 
 /* While bringing up, every reset should end in TWRP. */
 static bool j3_reset_to_recovery = true;
+
+/*
+ * Progress marker with the MMU on, before the fixmap exists: head.S identity-maps the ring
+ * (cacheable), so write through VA == PA and clean the lines to DRAM. Only valid until
+ * cpu_uninstall_idmap() in setup_arch().
+ */
+void __init j3_phys_mark(const char *s)
+{
+	volatile u32 *ptr = (volatile u32 *)(ESS_HDR_PADDR + ESS_OFF_LAST_LOGBUF);
+	size_t n = strlen(s), i;
+	u32 p = *ptr;
+	u8 *dst;
+
+	if (p < LOG_PADDR || p + n + 1 > LOG_PADDR + SZ_4K)
+		return;
+	dst = (u8 *)(unsigned long)p;
+	for (i = 0; i < n; i++)
+		dst[i] = s[i];
+	dst[n] = '\n';
+	*ptr = p + n + 1;
+	__flush_dcache_area(dst, n + 1);
+	__flush_dcache_area((void *)ptr, sizeof(*ptr));
+	dsb(sy);
+}
 
 /*
  * Progress marker for setup_arch() before any console exists (needs early_ioremap_init()).

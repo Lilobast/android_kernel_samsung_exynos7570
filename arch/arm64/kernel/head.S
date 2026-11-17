@@ -136,6 +136,21 @@ pe_header:
 #endif
 	.endm
 
+	/* same, with the MMU on (ring identity-mapped, cacheable): clean to PoC */
+	.macro	j3_mark_mmu, val
+#ifdef CONFIG_J3_BRINGUP
+	ldr	x8, =0x46600200
+	ldr	w9, [x8]
+	ldr	x10, =\val
+	str	x10, [x9]
+	dc	civac, x9
+	add	w9, w9, #8
+	str	w9, [x8]
+	dc	civac, x8
+	dsb	sy
+#endif
+	.endm
+
 ENTRY(stext)
 	bl	preserve_boot_args
 #ifdef CONFIG_J3_BRINGUP
@@ -412,6 +427,19 @@ __create_page_tables:
 	adr_l	x6, __idmap_text_end		// __pa(__idmap_text_end)
 
 	map_memory x0, x1, x3, x6, x7, x3, x4, x10, x11, x12, x13, x14
+
+#ifdef CONFIG_J3_BRINGUP
+	/*
+	 * Galaxy J3 bring-up: also identity-map the exynos-snapshot header and log ring
+	 * (0x46600000-0x469fffff, two 2 MiB blocks in the same 1 GiB table as the idmap text),
+	 * so j3_phys_mark() can log progress with the MMU on until cpu_uninstall_idmap().
+	 */
+	adrp	x0, idmap_pg_dir
+	ldr_l	x4, idmap_ptrs_per_pgd
+	mov_q	x3, 0x46600000
+	mov_q	x6, 0x469fffff
+	map_memory x0, x1, x3, x6, x7, x3, x4, x10, x11, x12, x13, x14
+#endif
 
 	/*
 	 * Map the kernel image (starting with PHYS_OFFSET).
@@ -978,6 +1006,7 @@ __primary_switch:
 #endif
 
 	bl	__enable_mmu
+	j3_mark_mmu 0x0a6e6f756d6d3a4a		// "J:mmuon\n"
 #ifdef CONFIG_RELOCATABLE
 #ifdef CONFIG_RELR
 	mov	x24, #0				// no RELR displacement yet

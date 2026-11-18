@@ -15,6 +15,7 @@
  */
 
 #include <linux/kernel.h>
+#include <linux/moduleparam.h>
 #include <linux/pagemap.h>
 #include <linux/slab.h>
 #include <linux/vmalloc.h>
@@ -133,6 +134,10 @@ static ssize_t sel_read_enforce(struct file *filp, char __user *buf,
 }
 
 #ifdef CONFIG_SECURITY_SELINUX_DEVELOP
+/* j3y17lte bring-up: j3_permissive=1 keeps SELinux permissive whatever userspace writes */
+static bool j3_permissive;
+core_param(j3_permissive, j3_permissive, bool, 0444);
+
 static ssize_t sel_write_enforce(struct file *file, const char __user *buf,
 				 size_t count, loff_t *ppos)
 
@@ -159,6 +164,11 @@ static ssize_t sel_write_enforce(struct file *file, const char __user *buf,
 		goto out;
 
 	new_value = !!new_value;
+	if (j3_permissive && new_value) {
+		pr_info("SELinux: j3_permissive: %s asked for enforcing, staying permissive\n",
+			current->comm);
+		new_value = 0;
+	}
 
 	old_value = enforcing_enabled(state);
 	if (new_value != old_value) {

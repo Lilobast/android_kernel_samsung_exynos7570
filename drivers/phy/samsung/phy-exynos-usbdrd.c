@@ -1379,8 +1379,29 @@ static void exynos_usbdrd_pipe3_exit(struct exynos_usbdrd_phy *phy_drd)
 	return;
 }
 
+/* Exynos 7570 USB 2.0 PHY (version 0x210): 3.18 Samsung CAL, not the 850 v3p1 one */
+void exynos7570_ucal_usb3phy_enable(struct exynos_usbphy_info *usbphy_info);
+void exynos7570_ucal_usb3phy_disable(struct exynos_usbphy_info *usbphy_info);
+void exynos7570_ucal_usb3phy_tune_dev(struct exynos_usbphy_info *usbphy_info);
+void exynos7570_ucal_usb3phy_tune_host(struct exynos_usbphy_info *usbphy_info);
+void exynos7570_ucal_usb3phy_config_host_mode(struct exynos_usbphy_info *usbphy_info);
+void exynos7570_ucal_usb3phy_enable_dp_pullup(struct exynos_usbphy_info *usbphy_info);
+void exynos7570_ucal_usb3phy_disable_dp_pullup(struct exynos_usbphy_info *usbphy_info);
+
+static inline bool exynos7570_legacy_cal(struct exynos_usbdrd_phy *phy_drd)
+{
+	return phy_drd->usbphy_info.version == 0x210;
+}
+
 static void exynos_usbdrd_utmi_exit(struct exynos_usbdrd_phy *phy_drd)
 {
+	if (exynos7570_legacy_cal(phy_drd)) {
+		if (phy_drd->use_phy_umux)
+			exynos_usbdrd_clk_disable(phy_drd, true);
+		exynos7570_ucal_usb3phy_disable(&phy_drd->usbphy_info);
+		exynos_usbdrd_clk_disable(phy_drd, false);
+		return;
+	}
 	if (phy_drd->use_phy_umux) {
 		/*USB User MUX disable */
 		exynos_usbdrd_clk_disable(phy_drd, true);
@@ -1442,6 +1463,8 @@ static void exynos_usbdrd_pipe3_init(struct exynos_usbdrd_phy *phy_drd)
 		}
 	}
 
+	if (exynos7570_legacy_cal(phy_drd))
+		return;		/* USB 2.0 only PHY */
 	phy_exynos_usb_v3p1_g2_pma_ready(&phy_drd->usbphy_info);
 	phy_exynos_usbdp_g2_v3_enable(&phy_drd->usbphy_sub_info);
 }
@@ -1466,6 +1489,15 @@ static void exynos_usbdrd_utmi_init(struct exynos_usbdrd_phy *phy_drd)
 	ret = exynos_usbdrd_clk_enable(phy_drd, false);
 	if (ret) {
 		dev_err(phy_drd->dev, "%s: Failed to enable clk\n", __func__);
+		return;
+	}
+
+	if (exynos7570_legacy_cal(phy_drd)) {
+		/* 3.18 exynos_usbdrd_pipe3_init for the 7570 */
+		exynos7570_ucal_usb3phy_enable(&phy_drd->usbphy_info);
+		if (phy_drd->use_phy_umux && exynos_usbdrd_clk_enable(phy_drd, true))
+			dev_err(phy_drd->dev, "%s: Failed to enable umux clk\n", __func__);
+		pr_info("%s: --- (7570 legacy CAL)\n", __func__);
 		return;
 	}
 
@@ -1516,6 +1548,10 @@ static int exynos_usbdrd_phy_init(struct phy *phy)
 
 static void __exynos_usbdrd_phy_shutdown(struct exynos_usbdrd_phy *phy_drd)
 {
+	if (exynos7570_legacy_cal(phy_drd)) {
+		exynos7570_ucal_usb3phy_disable(&phy_drd->usbphy_info);
+		return;
+	}
 	phy_exynos_usb_v3p1_disable(&phy_drd->usbphy_info);
 #ifdef CONFIG_PHY_SAMSUNG_GEN2_ENABLE
 	phy_exynos_usbdp_g2_v3_disable(&phy_drd->usbphy_sub_info);
@@ -1653,6 +1689,16 @@ static void exynos_usbdrd_utmi_tune(struct exynos_usbdrd_phy *phy_drd,
 
 	dev_info(phy_drd->dev, "%s\n", __func__);
 
+	if (exynos7570_legacy_cal(phy_drd)) {
+		if (!phy_drd->usbphy_info.hs_tune)
+			return;		/* no tune table in the bring-up DT */
+		if (phy_state >= OTG_STATE_A_IDLE)
+			exynos7570_ucal_usb3phy_tune_host(&phy_drd->usbphy_info);
+		else
+			exynos7570_ucal_usb3phy_tune_dev(&phy_drd->usbphy_info);
+		return;
+	}
+
 	if (!hs_tune_param)
 		return;		/* no "hs_tune" table in the DT (e.g. j3y17lte bring-up) */
 
@@ -1770,6 +1816,23 @@ static void exynos_usbdrd_pipe3_set(struct exynos_usbdrd_phy *phy_drd,
 static void exynos_usbdrd_utmi_set(struct exynos_usbdrd_phy *phy_drd,
 						int option, void *info)
 {
+	if (exynos7570_legacy_cal(phy_drd)) {
+		switch (option) {
+		case SET_DPPULLUP_ENABLE:
+			exynos7570_ucal_usb3phy_enable_dp_pullup(&phy_drd->usbphy_info);
+			break;
+		case SET_DPPULLUP_DISABLE:
+			exynos7570_ucal_usb3phy_disable_dp_pullup(&phy_drd->usbphy_info);
+			break;
+		case SET_DPDM_PULLDOWN:
+			exynos7570_ucal_usb3phy_config_host_mode(&phy_drd->usbphy_info);
+			break;
+		default:
+			break;
+		}
+		return;
+	}
+
 	switch (option) {
 	case SET_DPPULLUP_ENABLE:
 		phy_exynos_usb_v3p1_enable_dp_pullup(
@@ -1793,7 +1856,8 @@ int exynos_usbdrd_phy_link_rst(struct phy *phy)
 	struct exynos_usbdrd_phy *phy_drd = to_usbdrd_phy(inst);
 
 	pr_info("%s\n", __func__);
-	phy_exynos_usb_v3p1_link_sw_reset(&phy_drd->usbphy_info);
+	if (!exynos7570_legacy_cal(phy_drd))	/* 850 PHY only; 3.18 had no link reset hook */
+		phy_exynos_usb_v3p1_link_sw_reset(&phy_drd->usbphy_info);
 	return 0;
 }
 
@@ -1908,6 +1972,8 @@ int exynos_usbdrd_pipe3_enable(struct phy *phy)
 	struct phy_usb_instance *inst = phy_get_drvdata(phy);
 	struct exynos_usbdrd_phy *phy_drd = to_usbdrd_phy(inst);
 
+	if (exynos7570_legacy_cal(phy_drd))
+		return 0;	/* USB 2.0 only PHY */
 	phy_exynos_usb_v3p1_g2_pma_ready(&phy_drd->usbphy_info);
 	phy_exynos_usbdp_g2_v3_enable(&phy_drd->usbphy_sub_info);
 

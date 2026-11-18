@@ -232,6 +232,9 @@ static struct notifier_block j3_restart_nb = {
 static int j3_panic(struct notifier_block *nb, unsigned long ev, void *msg)
 {
 	pr_emerg("j3-bringup: panic -> reset into recovery\n");
+	/* the oops may still sit in the printk buffer (console lock held by a stopped CPU) */
+	printk_safe_flush_on_panic();
+	console_flush_on_panic();
 	mdelay(200);
 	j3_restart(NULL, 0, "recovery");
 	return NOTIFY_DONE;
@@ -324,39 +327,16 @@ static int __init j3_bringup_init(void)
 static void __init j3_usbpll_enable(void)
 {
 	void __iomem *con = ioremap(USBPLL_CON0_PADDR, 8);
-	u32 v0, v1;
 
 	if (!con)
 		return;
 	/*
-	 * The WPLL sits in the WLBT power domain: EN/AFC_START did not latch with WLBT off (m29).
-	 * Power the domain (PMU WIFI_CTRL_NS WIFI_PWRON, 3.18 scsc platform_mif.c), no firmware.
+	 * CON1 is the WPLL handle (pwrcal AP2WLBT_USBPLL_*): S-Boot leaves 0x7 = WPLL_SEL (AP owns
+	 * it) | WPLL_EN | AFC_START, i.e. the 20 MHz USB PHY reference runs. pwrcal's AP branch sees
+	 * WPLL_EN and keeps it. Nothing to do until the SCSC mx140 driver claims it for WLBT.
 	 */
-	if (pmu) {
-		u32 ns = readl(pmu + 0x140), st = readl(pmu + 0x148);
-
-		pr_info("j3-bringup: WIFI_CTRL_NS=0x%08x WIFI_STAT=0x%08x (before)\n", ns, st);
-		if (!(ns & BIT(1))) {
-			writel(ns | BIT(1), pmu + 0x140);	/* WIFI_PWRON */
-			mdelay(5);
-		}
-		pr_info("j3-bringup: WIFI_CTRL_NS=0x%08x WIFI_STAT=0x%08x (after PWRON)\n",
-			readl(pmu + 0x140), readl(pmu + 0x148));
-	}
-	v0 = readl(con);
-	v1 = readl(con + 4);
-	pr_info("j3-bringup: USBPLL_CON0=0x%08x CON1=0x%08x (before)\n", v0, v1);
-	if (!(v0 & USBPLL_WPLL_EN)) {
-		v0 = (v0 | USBPLL_WPLL_SEL) & ~USBPLL_WPLL_FREF_SEL;	/* AP control, 26 MHz ref */
-		writel(v0, con);
-		v0 |= USBPLL_WPLL_EN;
-		writel(v0, con);
-		udelay(20);		/* power settle */
-		v0 |= USBPLL_WPLL_AFC_START;
-		writel(v0, con);
-		udelay(60);		/* clock stabilisation */
-	}
-	pr_info("j3-bringup: USBPLL_CON0=0x%08x CON1=0x%08x (after)\n", readl(con), readl(con + 4));
+	pr_info("j3-bringup: USBPLL_CON0=0x%08x CON1=0x%08x (S-Boot, left as is)\n",
+		readl(con), readl(con + 4));
 	iounmap(con);
 }
 

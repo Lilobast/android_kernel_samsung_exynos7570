@@ -97,15 +97,20 @@
 		compatible = "samsung,exynos-usbdrd-phy";
 		reg = <0x0 0x135c0000 0x100>;
 		/* real CMU clocks (3.18 dts): wpll_usb, fsys_usb20drd, usb20drd_phyclock_user mux */
-		clocks = <&clock 530>, <&clock 512>, <&clock 520>;
-		clock-names = "usb_pll", "aclk", "phyumux";
+		/*
+		 * usb_pll is the pwrcal WPLL (S-Boot leaves it running, AP-owned). pwrcal reports its rate
+		 * as 0 whenever WLBT owns it, so the PHY takes the 20 MHz reference rate (FSEL) from the
+		 * fixed "ref20" clock, as the 3.18 PHY did from its DT.
+		 */
+		clocks = <&clock 530>, <&clock 512>, <&clock 520>, <&clk_usb_pll>;
+		clock-names = "usb_pll", "aclk", "phyumux", "ref20";
 		samsung,pmu-syscon = <&pmu_system_controller>;
 		pmu_offset = <0x704>;		/* EXYNOS_USBDEV_PHY_CONTROL */
 		pmu_offset_dp = <0x704>;
-		pmu_mask = <0x2>;		/* EXYNOS_USB2PHY_ENABLE */
+		pmu_mask = <1>;		/* bit number (driver does BIT(pmu_mask)): BIT(1) = EXYNOS_USB2PHY_ENABLE */
 		phy_version = <0x210>;
 		phyclk_mux = "phyumux";
-		phy_refclk = "usb_pll";
+		phy_refclk = "ref20";
 		has_other_phy = <0>;
 		has_combo_phy = <0>;
 		sub_phy_version = <0x400>;
@@ -140,6 +145,8 @@
 			reg = <0x0 0x13600000 0x10000>;
 			interrupts = <0 230 4>;
 			maximum-speed = "high-speed";
+			suspend_clk_freq = <67000000>;	/* 3.18 DT + TWRP: "suspend clock:67MHz" */
+			snps,dis_u2_susphy_quirk;	/* 3.18 dwc3 always cleared GUSB2PHYCFG.SUSPHY */
 			dr_mode = "otg";
 			tx-fifo-resize = <0>;
 			adj-sof-accuracy = <0>;

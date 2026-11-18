@@ -510,10 +510,11 @@ static int __init exynos_pd_init(void)
 	return -EPERM;
 }
 #ifdef CONFIG_J3_BRINGUP
-/* bring-up: Exynos 850-specific, skipped on the 7570 (j3y17lte) */
+/* bring-up: on the 7570 only the domains declared in the DT (pd_g3d for Mali) are managed */
 static int __init j3w_exynos_pd_init(void)
 {
-	return of_machine_is_compatible("samsung,exynos850") ? exynos_pd_init() : 0;
+	return of_machine_is_compatible("samsung,exynos850") ||
+	       of_machine_is_compatible("samsung,exynos7570") ? exynos_pd_init() : 0;
 }
 subsys_initcall(j3w_exynos_pd_init);
 #else

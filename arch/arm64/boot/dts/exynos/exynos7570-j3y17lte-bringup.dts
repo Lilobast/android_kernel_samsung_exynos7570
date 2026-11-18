@@ -130,6 +130,28 @@
 		status = "okay";
 	};
 
+	/* G3D power domain (3.18 exynos7570-pm-domains.dtsi), pwrcal blkpwr_g3d via cal_pd_control */
+	pd_g3d: pd-g3d@11C84000 {
+		compatible = "samsung,exynos-pd";
+		reg = <0x0 0x11C84000 0x20>;
+		cal_id = <0xB1380000>;
+		skip-idle-ip;
+		#power-domain-cells = <0>;
+		status = "okay";
+	};
+
+	/* Mali-T720 MP1 (3.18 exynos7570-rev01.dtsi), Midgard r28p0 */
+	mali: mali@11400000 {
+		compatible = "arm,mali";
+		reg = <0x0 0x11400000 0x5000>;
+		interrupts = <0 282 4>, <0 283 4>, <0 281 4>;
+		interrupt-names = "JOB", "MMU", "GPU";
+		clocks = <&clock 203>;		/* gate_g3d */
+		clock-names = "vclk_g3d";
+		power-domains = <&pd_g3d>;
+		status = "okay";
+	};
+
 	udc: usb@13600000 {
 		compatible = "samsung,exynos-dwusb";
 		reg = <0x0 0x13600000 0x10000>;

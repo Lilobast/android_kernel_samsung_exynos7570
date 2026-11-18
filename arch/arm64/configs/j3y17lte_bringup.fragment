@@ -52,8 +52,24 @@ CONFIG_PMUCAL_MOD=y
 # Exynos 850 thermal (TMU v2 register layout) and context hub; 7570 thermal ported later
 # CONFIG_EXYNOS_THERMAL_V2 is not set
 # CONFIG_NANOHUB is not set
-# Exynos 850 Mali (Bifrost/Valhall r38p1, exynos frontend); the T720 needs Midgard r28p0, ported later
-# CONFIG_MALI_MIDGARD is not set
+# Mali-T720: Midgard r28p0 from 3.18 (drivers/gpu/arm/t72x/r28p0), not the 850 Bifrost/Valhall r38p1
+CONFIG_MALI_DDK_VERSION=y
+CONFIG_MALI_T72X_R28P0=y
+# CONFIG_MALI_BIFROST_R38P1 is not set
+CONFIG_MALI_MIDGARD=y
+CONFIG_MALI_PLATFORM_NAME="exynos"
+CONFIG_EXYNOS_SOC_NAME="7570"
+CONFIG_MALI_EXPERT=y
+CONFIG_MALI_DVFS=y
+CONFIG_MALI_RT_PM=y
+CONFIG_MALI_DEBUG_SYS=y
+CONFIG_MALI_SEC_CL_BOOST=y
+# CONFIG_MALI_SEC_JOB_STATUS_CHECK is not set
+# CONFIG_MALI_DEVFREQ is not set
+# CONFIG_MALI_PM_QOS is not set
+# CONFIG_MALI_DEBUG_KERNEL_SYSFS is not set
+# CONFIG_MALI_EXYNOS_TRACE is not set
+# CONFIG_MALI_SYSTRACE_SUPPORT is not set
 # CONFIG_GPU_THERMAL is not set
 # more Exynos 850-only parts (sensor hub, bus QoS, boot stats from 850 cpufreq/TMU, 850 cpuidle, SSP)
 # CONFIG_SENSORS_SSP is not set

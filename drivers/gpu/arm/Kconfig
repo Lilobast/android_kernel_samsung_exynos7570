@@ -49,7 +49,19 @@ config MALI_BIFROST_R38P1
 	depends on MALI_DDK_VERSION
 	bool "Bifrost r38p1 driver"
 
+config MALI_T72X_R28P0
+	depends on MALI_DDK_VERSION && SOC_EXYNOS7570
+	bool "Midgard t72x r28p0 driver (Exynos 7570, Mali-T720)"
+
 endchoice
+
+if MALI_T72X_R28P0
+config MALI_T72X
+	def_bool y
+config MALI_R28P0
+	def_bool y
+source "drivers/gpu/arm/t72x/r28p0/Kconfig"
+endif
 
 if MALI_BIFROST_R19P0
 source "drivers/gpu/arm/b_r19p0/Kconfig"

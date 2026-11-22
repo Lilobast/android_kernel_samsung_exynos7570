@@ -1,0 +1,19 @@
+#
+# J3 (Galaxy J3 2017): stock Samsung sensor drivers, imported from the 3.18 kernel
+#
+menuconfig SENSORS_CORE
+	bool "Samsung sensors core (J3)"
+	depends on INPUT && I2C
+
+if SENSORS_CORE
+
+config SENSORS_K2HH
+	bool "STMicroelectronics K2HH accelerometer"
+
+config SENSORS_STK3013
+	bool "Sensortek STK3013 proximity sensor"
+
+config SENSORS_GP2AP070S
+	bool "Sharp GP2AP070S proximity sensor"
+
+endif

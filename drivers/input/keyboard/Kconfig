@@ -668,6 +668,12 @@ config KEYBOARD_TC3589X
 	  To compile this driver as a module, choose M here: the
 	  module will be called tc3589x-keypad.
 
+config KEYBOARD_J3_TC305K
+	tristate "Coreriver TC305K touchkeys (Galaxy J3 2017)"
+	depends on I2C
+	help
+	  Capacitive recents/back keys of the Samsung Galaxy J3 2017.
+
 config KEYBOARD_TM2_TOUCHKEY
 	tristate "TM2 touchkey support"
 	depends on I2C

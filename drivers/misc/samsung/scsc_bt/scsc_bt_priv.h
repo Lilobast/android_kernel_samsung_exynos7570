@@ -9,18 +9,9 @@
 #ifndef __SCSC_BT_PRIV_H
 #define __SCSC_BT_PRIV_H
 
-#include <linux/poll.h>
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
-#include <scsc/scsc_wakelock.h>
-#else
-#include <linux/wakelock.h>
-#endif
-#include <linux/cdev.h>
-
 #include <scsc/scsc_mx.h>
 #include <scsc/api/bsmhcp.h>
 #include <scsc/api/bhcs.h>
-#include <scsc/api/bt_audio.h>
 
 #include "scsc_shm.h"
 
@@ -60,22 +51,11 @@
 #ifdef CONFIG_SCSC_BT_BLUEZ
 #define SCSC_BT_ADDR      "/csa/bluetooth/.bd_addr"
 #define SCSC_BT_ADDR_LEN  (3)
-#elif defined CONFIG_SCSC_BT_ADDRESS_IN_FILE
-#define SCSC_BT_ADDR      CONFIG_SCSC_BT_ADDRESS_FILENAME
-#define SCSC_BT_ADDR_LEN  (6)
 #endif
 
 #define SCSC_H4_DEVICE_NAME             "scsc_h4_0"
-#define SCSC_ANT_DEVICE_NAME            "scsc_ant_0"
-
-#define ANT_COMMAND_MSG 0x0C
-#define ANT_DATA_MSG 0x0E
-#define ANT_HEADER_LENGTH 1
 
 #define SCSC_BT_CONNECTION_INFO_MAX     (0x1000)
-#define SCSC_BT_ACL_RAW_MASK            (0xF000)
-#define SCSC_BT_ACL_RAW                 (0x2000)
-#define SCSC_BT_ACL_HANDLE_MASK         (0x0FFF)
 
 #define SCSC_TTY_MINORS (8)
 
@@ -89,12 +69,6 @@ enum scsc_bt_read_op {
 	BT_READ_OP_ACL_CREDIT,
 	BT_READ_OP_IQ_REPORT,
 	BT_READ_OP_STOP
-};
-
-enum scsc_ant_read_op {
-	ANT_READ_OP_NONE,
-	ANT_READ_OP_CMD,
-	ANT_READ_OP_DATA
 };
 
 struct scsc_bt_connection_info {
@@ -166,8 +140,8 @@ struct scsc_bt_avdtp_detect_src_snk {
 };
 
 struct scsc_bt_avdtp_detect_snk_seid {
-	uint8_t                                 seid;
-	struct scsc_bt_avdtp_detect_snk_seid    *next;
+	uint8_t								seid;
+	struct scsc_bt_avdtp_detect_snk_seid	*next;
 };
 
 struct scsc_bt_avdtp_detect_hci_connection {
@@ -186,31 +160,10 @@ struct scsc_bt_avdtp_detect {
 	spinlock_t                                    fw_write_lock;
 };
 
-struct scsc_common_service {
-	struct scsc_mx                 *maxwell_core;
-	struct class                   *class;
-};
-
-extern struct scsc_common_service common_service;
-
-struct scsc_qos_service {
-	struct work_struct             work_queue;
-	bool                           enabled;
-	u32                            number_of_outstanding_hci_events;
-	u32                            number_of_outstanding_acl_packets;
-	uint32_t                       hci_events_stats[BSMHCP_TRANSFER_RING_EVT_SIZE];
-	uint32_t                       acl_packet_stats[BSMHCP_TRANSFER_RING_ACL_SIZE];
-};
-
-#ifdef CONFIG_SCSC_LOG_COLLECTION
-struct scsc_bt_hcf_collection {
-	void                       *hcf;
-	u32                        hcf_size;
-};
-#endif
-
 struct scsc_bt_service {
 	dev_t                          device;
+	struct class                   *class;
+	struct scsc_mx                 *maxwell_core;
 	struct scsc_service            *service;
 	struct device                  *dev;
 
@@ -224,12 +177,10 @@ struct scsc_bt_service {
 
 	atomic_t                       error_count;
 	atomic_t                       service_users;
-	bool                           service_started;
 
 	scsc_mifram_ref                bhcs_ref;                /* Bluetooth host configuration service reference */
 	scsc_mifram_ref                bsmhcp_ref;              /* Bluetooth shared memory host controller protocol reference */
 	scsc_mifram_ref                config_ref;              /* Bluetooth configuration reference */
-	scsc_mifram_ref                abox_ref;                /* A-Box reference */
 	struct BSMHCP_PROTOCOL         *bsmhcp_protocol;        /* Bluetooth shared memory host controller protocol pointer */
 	size_t                         read_offset;
 	enum scsc_bt_read_op           read_operation;
@@ -247,15 +198,10 @@ struct scsc_bt_service {
 	struct scsc_bt_connection_info connection_handle_list[SCSC_BT_CONNECTION_INFO_MAX];
 	bool                           hci_event_paused;
 	bool                           acldata_paused;
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
-	struct scsc_wake_lock	       read_wake_lock;
-        struct scsc_wake_lock	       write_wake_lock;
-        struct scsc_wake_lock	       service_wake_lock;
-#else
+
 	struct wake_lock               read_wake_lock;
 	struct wake_lock               write_wake_lock;
 	struct wake_lock               service_wake_lock;
-#endif
 	size_t                         write_wake_lock_count;
 	size_t                         write_wake_unlock_count;
 
@@ -277,13 +223,8 @@ struct scsc_bt_service {
 	struct scsc_bt_avdtp_detect    avdtp_detect;
 	struct completion              recovery_release_complete;
 	struct completion              recovery_probe_complete;
-	u8                             recovery_level;
-
+ 
 	bool                           iq_reports_enabled;
-
-#ifdef CONFIG_SCSC_LOG_COLLECTION
-	struct scsc_bt_hcf_collection  hcf_collection;
-#endif
 };
 
 extern struct scsc_bt_service bt_service;
@@ -309,79 +250,18 @@ extern struct scsc_bt_service bt_service;
  * - cte type           : 1 octet
  * - Slot durations     : 1 octet
  * - packet_status      : 1 octet
- * - event_counter      : 2 octets
  * - Sample count       : 1 octet
  *********************************
- * Total                : 17 octets
+ * Total                : 15 octets
  *
  * The maximum hci event size in bytes is:
- *     (17 + (number of samples * 2 (both I and Q)))
+ *     (15 + (number of samples * 2 (both I and Q)))
  *
  */
-#define HCI_IQ_REPORT_MAX_LEN                          (17 + (2 * HCI_IQ_REPORTING_MAX_NUM_SAMPLES))
+#define HCI_IQ_REPORT_MAX_LEN                          (15 + (2 * HCI_IQ_REPORTING_MAX_NUM_SAMPLES))
 #define HCI_LE_CONNECTIONLESS_IQ_REPORT_EVENT_SUB_CODE (0x15)
 #define HCI_LE_CONNECTION_IQ_REPORT_EVENT_SUB_CODE     (0x16)
 
-
-struct scsc_ant_service {
-	dev_t                          device;
-	struct scsc_service            *service;
-	struct device                  *dev;
-
-	struct cdev                    ant_cdev;
-	struct device                  *ant_device;
-	struct file                    *ant_file;
-	bool                           ant_users;
-	atomic_t                       ant_readers;
-	atomic_t                       ant_writers;
-	size_t                         ant_write_offset;
-
-	atomic_t                       error_count;
-	atomic_t                       service_users;
-	bool                           service_started;
-
-	/* Bluetooth host configuration service reference */
-	scsc_mifram_ref                bhcs_ref;
-	/* Ant shared memory host controller protocol reference */
-	scsc_mifram_ref                asmhcp_ref;
-	/* Bluetooth configuration reference */
-	scsc_mifram_ref                config_ref;
-
-	/* Ant shared memory host controller protocol pointer */
-	struct ASMHCP_PROTOCOL         *asmhcp_protocol;
-	size_t                         read_offset;
-	enum scsc_ant_read_op          read_operation;
-	u32                            read_index;
-	wait_queue_head_t              read_wait;
-
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
-	struct scsc_wake_lock               read_wake_lock;
-        struct scsc_wake_lock               write_wake_lock;
-        struct scsc_wake_lock               service_wake_lock;
-#else
-	struct wake_lock               read_wake_lock;
-	struct wake_lock               write_wake_lock;
-	struct wake_lock               service_wake_lock;
-#endif
-	size_t                         write_wake_lock_count;
-	size_t                         write_wake_unlock_count;
-
-	size_t                         interrupt_count;
-	size_t                         interrupt_read_count;
-	size_t                         interrupt_write_count;
-
-	u32                            mailbox_data_ctr_driv_read;
-	u32                            mailbox_data_ctr_driv_write;
-	u32                            mailbox_cmd_ctr_driv_read;
-	u32                            mailbox_cmd_ctr_driv_write;
-
-	struct completion              recovery_release_complete;
-	struct completion              recovery_probe_complete;
-	struct completion              release_complete;
-	u8                             recovery_level;
-};
-
-extern struct scsc_ant_service ant_service;
 /* Coex avdtp detection */
 
 /* The buffers passed for inspection begin at the L2CAP basic header, as does the length
@@ -467,18 +347,6 @@ extern uint16_t avdtp_hci_connection_handle;
 
 void scsc_avdtp_detect_rxtx(u16 hci_connection_handle, const unsigned char *data, uint16_t length, bool is_tx);
 bool scsc_avdtp_detect_reset_connection_handle(uint16_t hci_connection_handle);
-bool scsc_bt_shm_h4_avdtp_detect_write(uint32_t flags,
-									   uint16_t l2cap_cid,
-									   uint16_t hci_connection_handle);
-void scsc_avdtp_detect_exit(void);
-
-#ifdef CONFIG_SCSC_QOS
-void scsc_bt_qos_service_init(void);
-void scsc_bt_qos_service_start(void);
-void scsc_bt_qos_service_stop(void);
-void scsc_bt_qos_update(uint32_t number_of_outstanding_hci_events,
-			uint32_t number_of_outstanding_acl_packets);
-#endif
 
 #ifdef CONFIG_SCSC_BT_BLUEZ
 void slsi_bt_notify_probe(struct device *dev,
@@ -490,5 +358,11 @@ void slsi_bt_notify_remove(void);
 #define slsi_bt_notify_probe(dev, fs, error_count, read_wait)
 #define slsi_bt_notify_remove()
 #endif
+
+bool scsc_bt_shm_h4_avdtp_detect_write(uint32_t flags,
+									   uint16_t l2cap_cid,
+									   uint16_t hci_connection_handle);
+void scsc_avdtp_detect_exit(void);
+
 
 #endif /* __SCSC_BT_PRIV_H */

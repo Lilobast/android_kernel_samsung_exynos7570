@@ -5,6 +5,7 @@
  ****************************************************************************/
 
 /* MX BT shared memory interface */
+
 #include <linux/init.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
@@ -21,12 +22,8 @@
 #include <linux/wait.h>
 #include <linux/kthread.h>
 #include <asm/io.h>
-#include <linux/version.h>
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
-#include <scsc/scsc_wakelock.h>
-#else
 #include <linux/wakelock.h>
-#endif
+
 #include <scsc/scsc_mx.h>
 #include <scsc/scsc_mifram.h>
 #include <scsc/api/bsmhcp.h>
@@ -110,6 +107,14 @@ static int scsc_bt_shm_init_interrupt(void)
 	bt_service.bsmhcp_protocol->header.bg_to_ap_int_src = irq_ret;
 	h4_irq_mask |= 1 << irq_num++;
 
+	irq_ret = scsc_service_mifintrbit_register_tohost(
+	    bt_service.service, scsc_bt_shm_irq_handler, NULL);
+	if (irq_ret < 0)
+		return irq_ret;
+
+	bt_service.bsmhcp_protocol->header.fg_to_ap_int_src = irq_ret;
+	h4_irq_mask |= 1 << irq_num++;
+
 	/* From-host f/w IRQ allocations */
 	irq_ret = scsc_service_mifintrbit_alloc_fromhost(
 	    bt_service.service, SCSC_MIFINTR_TARGET_R4);
@@ -127,13 +132,24 @@ static int scsc_bt_shm_init_interrupt(void)
 	bt_service.bsmhcp_protocol->header.ap_to_fg_int_src = irq_ret;
 	h4_irq_mask |= 1 << irq_num++;
 
-	SCSC_TAG_DEBUG(BT_COMMON, "Registered to-host IRQ bits %d, from-host IRQ bits %d:%d\n",
+	irq_ret = scsc_service_mifintrbit_alloc_fromhost(
+	    bt_service.service, SCSC_MIFINTR_TARGET_M4);
+	if (irq_ret < 0)
+		return irq_ret;
+
+	bt_service.bsmhcp_protocol->header.ap_to_fg_m4_int_src = irq_ret;
+	h4_irq_mask |= 1 << irq_num++;
+
+	SCSC_TAG_DEBUG(BT_COMMON, "Registered to-host IRQ bits %d:%d, from-host IRQ bits %d:%d:%d\n",
 		       bt_service.bsmhcp_protocol->header.bg_to_ap_int_src,
+		       bt_service.bsmhcp_protocol->header.fg_to_ap_int_src,
 		       bt_service.bsmhcp_protocol->header.ap_to_bg_int_src,
-		       bt_service.bsmhcp_protocol->header.ap_to_fg_int_src);
+		       bt_service.bsmhcp_protocol->header.ap_to_fg_int_src,
+		       bt_service.bsmhcp_protocol->header.ap_to_fg_m4_int_src);
 
 	return 0;
 }
+
 
 bool scsc_bt_shm_h4_avdtp_detect_write(uint32_t flags,
 									   uint16_t l2cap_cid,
@@ -190,7 +206,7 @@ bool scsc_bt_shm_h4_avdtp_detect_write(uint32_t flags,
 		spin_unlock(&bt_service.avdtp_detect.fw_write_lock);
 
 		/* Memory barrier to ensure out-of-order execution is completed */
-		wmb();
+		mmiowb();
 
 		/* Trigger the interrupt in the mailbox */
 		scsc_service_mifintrbit_bit_set(
@@ -210,15 +226,15 @@ bool scsc_bt_shm_h4_avdtp_detect_write(uint32_t flags,
 	return true;
 }
 
-#define HCI_GRP_LINK_CONTROL_CMDS (0x01 << 10)       /* 0x0400 */
-#define HCI_ENH_SETUP_ESCO_CONNECTION (0x003D | HCI_GRP_LINK_CONTROL_CMDS)
 
 static ssize_t scsc_bt_shm_h4_hci_cmd_write(const unsigned char *data, size_t count)
 {
 	/* Store the read/write pointer on the stack since both are placed in unbuffered/uncached memory */
 	uint32_t tr_read = bt_service.bsmhcp_protocol->header.mailbox_hci_cmd_read;
 	uint32_t tr_write = bt_service.bsmhcp_protocol->header.mailbox_hci_cmd_write;
+#ifdef CONFIG_SCSC_PRINTK
 	uint16_t op_code = *(uint16_t *) data;
+#endif
 
 	/* Temp vars */
 	struct BSMHCP_TD_CONTROL *td = &bt_service.bsmhcp_protocol->hci_cmd_transfer_ring[tr_write];
@@ -238,13 +254,6 @@ static ssize_t scsc_bt_shm_h4_hci_cmd_write(const unsigned char *data, size_t co
 		memcpy(td->data, data, count);
 		td->length = (u16)count;
 
-		if (op_code == HCI_ENH_SETUP_ESCO_CONNECTION) {
-			// input_transport_unit_size
-			td->data[55] = 16;
-			// output_transport_unit_size
-			td->data[56] = 16;
-		}
-
 		/* Ensure the wake lock is acquired */
 		if (!wake_lock_active(&bt_service.write_wake_lock)) {
 			bt_service.write_wake_lock_count++;
@@ -256,7 +265,7 @@ static ssize_t scsc_bt_shm_h4_hci_cmd_write(const unsigned char *data, size_t co
 		bt_service.bsmhcp_protocol->header.mailbox_hci_cmd_write = tr_write;
 
 		/* Memory barrier to ensure out-of-order execution is completed */
-		wmb();
+		mmiowb();
 
 		/* Trigger the interrupt in the mailbox */
 		scsc_service_mifintrbit_bit_set(bt_service.service, bt_service.bsmhcp_protocol->header.ap_to_bg_int_src, SCSC_MIFINTR_TARGET_R4);
@@ -426,11 +435,16 @@ static ssize_t scsc_bt_shm_h4_acl_write(const unsigned char *data, size_t count)
 		bt_service.bsmhcp_protocol->header.mailbox_acl_tx_write = tr_write;
 
 		/* Memory barrier to ensure out-of-order execution is completed */
-		wmb();
+		mmiowb();
 
-		/* Trigger the interrupt in the mailbox */
-		scsc_service_mifintrbit_bit_set(bt_service.service,
-						bt_service.bsmhcp_protocol->header.ap_to_fg_int_src, SCSC_MIFINTR_TARGET_R4);
+		if (bt_service.bsmhcp_protocol->header.firmware_features & BSMHCP_FEATURE_M4_INTERRUPTS)
+			/* Trigger the interrupt in the mailbox */
+			scsc_service_mifintrbit_bit_set(bt_service.service,
+							bt_service.bsmhcp_protocol->header.ap_to_fg_m4_int_src, SCSC_MIFINTR_TARGET_M4);
+		else
+			/* Trigger the interrupt in the mailbox */
+			scsc_service_mifintrbit_bit_set(bt_service.service,
+							bt_service.bsmhcp_protocol->header.ap_to_fg_int_src, SCSC_MIFINTR_TARGET_R4);
 	} else {
 		/* Transfer ring full. Only happens if the user attempt to send more ACL data packets than
 		 * available credits */
@@ -874,8 +888,6 @@ static ssize_t scsc_bt_shm_h4_read_iq_report_evt(char __user *buf, size_t len)
 			h4_iq_report_evt[index++] = td->cte_type;
 			h4_iq_report_evt[index++] = td->slot_durations;
 			h4_iq_report_evt[index++] = td->packet_status;
-			h4_iq_report_evt[index++] = td->event_count & 0xFF;
-			h4_iq_report_evt[index++] = (td->event_count >> 8) & 0xFF;
 			h4_iq_report_evt[index++] = td->sample_count;
 
 			/* Total length of hci event */
@@ -954,7 +966,7 @@ static ssize_t scsc_bt_shm_h4_read_hci_evt(char __user *buf, size_t len)
 
 			/* If this ACL connection had an avdtp stream, mark it gone and interrupt the bg */
 			if (scsc_avdtp_detect_reset_connection_handle(td->hci_connection_handle))
-				wmb();
+				mmiowb();
 
 			/* If the connection is marked as active the ACL disconnect packet hasn't yet arrived */
 			if (CONNECTION_ACTIVE == bt_service.connection_handle_list[td->hci_connection_handle].state) {
@@ -991,56 +1003,13 @@ static ssize_t scsc_bt_shm_h4_read_hci_evt(char __user *buf, size_t len)
 	return 0 == ret ? consumed : ret;
 }
 
-/**
- * Start the acl data to userspace copy
- *
- * Acl processing should be stopped if either unable to read a complete packet
- * or a complete packet is read and BlueZ is enabled
- *
- * @param[out]    ret      result of read operations written to here
- * @param[in,out] consumed read bytes added to this
- *
- * @return true if ACL data processing should stop
- */
-static bool scsc_bt_shm_h4_acl_start_copy(char __user *buf,
-	size_t len,
-	ssize_t *ret,
-	ssize_t *consumed)
-{
-	bt_service.read_operation = BT_READ_OP_ACL_DATA;
-	bt_service.read_index = bt_service.mailbox_acl_rx_read;
-	*ret = scsc_acl_read(&buf[*consumed], len - *consumed);
-	if (*ret <= 0)
-		return *ret < 0; /* Break the loop for errors */
-
-	/* Update our consumed information */
-	*consumed += *ret;
-	*ret = 0;
-
-	/* Stop processing if all the data could not be copied to userspace */
-	if (bt_service.read_operation != BT_READ_OP_NONE)
-		return true;
-
-	BSMHCP_INCREASE_INDEX(bt_service.mailbox_acl_rx_read, BSMHCP_TRANSFER_RING_ACL_SIZE);
-
-	return false;
-}
-
 static ssize_t scsc_bt_shm_h4_read_acl_data(char __user *buf, size_t len)
 {
 	ssize_t ret = 0;
 	ssize_t consumed = 0;
 
-	while (bt_service.read_operation == BT_READ_OP_NONE &&
-	       !bt_service.acldata_paused &&
-	       bt_service.mailbox_acl_rx_read != bt_service.mailbox_acl_rx_write) {
+	while (BT_READ_OP_NONE == bt_service.read_operation && 0 == ret && !bt_service.acldata_paused && bt_service.mailbox_acl_rx_read != bt_service.mailbox_acl_rx_write) {
 		struct BSMHCP_TD_ACL_RX *td = &bt_service.bsmhcp_protocol->acl_rx_transfer_ring[bt_service.mailbox_acl_rx_read];
-
-		/* Bypass packet inspection and connection handling for data dump */
-		if (SCSC_BT_ACL_RAW == (td->hci_connection_handle & SCSC_BT_ACL_RAW_MASK)) {
-			if (scsc_bt_shm_h4_acl_start_copy(buf, len, &ret, &consumed))
-				break;
-		}
 
 		/* Sanity check of the HCI connection handle */
 		if (td->hci_connection_handle >= SCSC_BT_CONNECTION_INFO_MAX) {
@@ -1066,8 +1035,21 @@ static ssize_t scsc_bt_shm_h4_read_acl_data(char __user *buf, size_t len)
 				/* Update the read pointer */
 				BSMHCP_INCREASE_INDEX(bt_service.mailbox_acl_rx_read, BSMHCP_TRANSFER_RING_ACL_SIZE);
 			} else {
-				if (scsc_bt_shm_h4_acl_start_copy(buf, len, &ret, &consumed))
-					break;
+				/* Start a ACL data copy to userspace */
+				bt_service.read_operation = BT_READ_OP_ACL_DATA;
+				bt_service.read_index = bt_service.mailbox_acl_rx_read;
+				ret = scsc_acl_read(&buf[consumed], len - consumed);
+				if (ret > 0) {
+					/* Update our consumed information */
+					consumed += ret;
+					ret = 0;
+
+					/* Update the index if all the data could be copied to the userspace buffer otherwise stop processing the ACL data */
+					if (BT_READ_OP_NONE == bt_service.read_operation)
+						BSMHCP_INCREASE_INDEX(bt_service.mailbox_acl_rx_read, BSMHCP_TRANSFER_RING_ACL_SIZE);
+					else
+						break;
+				}
 			}
 			/* If the connection state is inactive the HCI connection complete information hasn't yet arrived. Stop processing ACL data */
 		} else if (CONNECTION_NONE == bt_service.connection_handle_list[td->hci_connection_handle].state) {
@@ -1090,33 +1072,26 @@ static ssize_t scsc_bt_shm_h4_read_acl_credit(char __user *buf, size_t len)
 	ssize_t ret = 0;
 	ssize_t consumed = 0;
 
-	if (BT_READ_OP_NONE == bt_service.read_operation && 0 == ret &&
-	    bt_service.mailbox_acl_free_read != bt_service.mailbox_acl_free_write) {
+	if (BT_READ_OP_NONE == bt_service.read_operation && 0 == ret && bt_service.mailbox_acl_free_read != bt_service.mailbox_acl_free_write) {
 		u32 entries = 0;
 		u32 index;
 
 		memset(h4_hci_event_ncp_header, 0, sizeof(h4_hci_event_ncp_header));
 
 		while (bt_service.mailbox_acl_free_read != bt_service.mailbox_acl_free_write) {
-			struct BSMHCP_TD_ACL_TX_FREE *td =
-			    &bt_service.bsmhcp_protocol->acl_tx_free_transfer_ring[bt_service.mailbox_acl_free_read];
-			uint16_t sanitized_conn_handle = td->hci_connection_handle & SCSC_BT_ACL_HANDLE_MASK;
+			struct BSMHCP_TD_ACL_TX_FREE *td = &bt_service.bsmhcp_protocol->acl_tx_free_transfer_ring[bt_service.mailbox_acl_free_read];
 
-			if (bt_service.connection_handle_list[sanitized_conn_handle].state == CONNECTION_ACTIVE) {
+			if (CONNECTION_ACTIVE == bt_service.connection_handle_list[td->hci_connection_handle].state) {
 				SCSC_TAG_DEBUG(BT_H4, "td (hci_connection_handle=0x%03x, buffer_index=%u)\n",
-					td->hci_connection_handle & SCSC_BT_ACL_HANDLE_MASK, td->buffer_index);
+					td->hci_connection_handle, td->buffer_index);
 
 				for (index = 0; index < BSMHCP_TRANSFER_RING_ACL_COUNT; index++) {
 					if (0 == h4_hci_credit_entries[index].hci_connection_handle) {
-						h4_hci_credit_entries[index].hci_connection_handle =
-						    td->hci_connection_handle;
+						h4_hci_credit_entries[index].hci_connection_handle = td->hci_connection_handle;
 						h4_hci_credit_entries[index].credits = 1;
 						entries++;
 						break;
-					} else if ((h4_hci_credit_entries[index].hci_connection_handle &
-						    SCSC_BT_ACL_HANDLE_MASK) == sanitized_conn_handle) {
-						h4_hci_credit_entries[index].hci_connection_handle =
-						    td->hci_connection_handle;
+					} else if (h4_hci_credit_entries[index].hci_connection_handle == td->hci_connection_handle) {
 						h4_hci_credit_entries[index].credits++;
 						break;
 					}
@@ -1124,7 +1099,7 @@ static ssize_t scsc_bt_shm_h4_read_acl_credit(char __user *buf, size_t len)
 			} else
 				SCSC_TAG_WARNING(BT_H4,
 					"No active connection ((hci_connection_handle=0x%03x)\n",
-					sanitized_conn_handle);
+					td->hci_connection_handle);
 
 			BSMHCP_INCREASE_INDEX(bt_service.mailbox_acl_free_read, BSMHCP_TRANSFER_RING_ACL_SIZE);
 		}
@@ -1218,13 +1193,6 @@ ssize_t scsc_bt_shm_h4_read(struct file *file, char __user *buf, size_t len, lof
 	ssize_t res;
 	bool    gen_bg_int = false;
 	bool    gen_fg_int = false;
-
-	if (len == 0)
-		return 0;
-
-	/* Special handling in case read is called after service has closed */
-	if (!bt_service.service_started)
-		return -EIO;
 
 	/* Only 1 reader is allowed */
 	if (1 != atomic_inc_return(&bt_service.h4_readers)) {
@@ -1345,16 +1313,6 @@ ssize_t scsc_bt_shm_h4_read(struct file *file, char __user *buf, size_t len, lof
 			BSMHCP_INCREASE_INDEX(bt_service.mailbox_acl_free_read_scan, BSMHCP_TRANSFER_RING_ACL_SIZE);
 		}
 
-#ifdef CONFIG_SCSC_QOS
-		/* Update the quality of service module with the number of used entries */
-		scsc_bt_qos_update(BSMHCP_USED_ENTRIES(bt_service.mailbox_hci_evt_write,
-		                                       bt_service.mailbox_hci_evt_read,
-		                                       BSMHCP_TRANSFER_RING_EVT_SIZE),
-		                   BSMHCP_USED_ENTRIES(bt_service.mailbox_acl_rx_write,
-		                                       bt_service.mailbox_acl_rx_read,
-		                                       BSMHCP_TRANSFER_RING_ACL_SIZE));
-#endif
-
 		/* First: process any pending HCI event that needs to be sent to userspace */
 		res = scsc_bt_shm_h4_read_hci_evt(&buf[consumed], len - consumed);
 		if (res < 0) {
@@ -1430,15 +1388,21 @@ ssize_t scsc_bt_shm_h4_read(struct file *file, char __user *buf, size_t len, lof
 	bt_service.bsmhcp_protocol->header.mailbox_iq_report_read = bt_service.mailbox_iq_report_read;
 
 	/* Ensure the data is updating correctly in memory */
-	wmb();
+	mmiowb();
 
 	if (gen_bg_int)
 		scsc_service_mifintrbit_bit_set(bt_service.service, bt_service.bsmhcp_protocol->header.ap_to_bg_int_src, SCSC_MIFINTR_TARGET_R4);
 
-	if (gen_fg_int)
-		/* Trigger the interrupt in the mailbox */
-		scsc_service_mifintrbit_bit_set(bt_service.service,
-						bt_service.bsmhcp_protocol->header.ap_to_fg_int_src, SCSC_MIFINTR_TARGET_R4);
+	if (gen_fg_int) {
+		if (bt_service.bsmhcp_protocol->header.firmware_features & BSMHCP_FEATURE_M4_INTERRUPTS)
+			/* Trigger the interrupt in the mailbox */
+			scsc_service_mifintrbit_bit_set(bt_service.service,
+							bt_service.bsmhcp_protocol->header.ap_to_fg_m4_int_src, SCSC_MIFINTR_TARGET_M4);
+		else
+			/* Trigger the interrupt in the mailbox */
+			scsc_service_mifintrbit_bit_set(bt_service.service,
+							bt_service.bsmhcp_protocol->header.ap_to_fg_int_src, SCSC_MIFINTR_TARGET_R4);
+	}
 
 	if (BT_READ_OP_STOP != bt_service.read_operation)
 		SCSC_TAG_DEBUG(BT_H4, "hci_evt_read=%u, acl_rx_read=%u, acl_free_read=%u, read_operation=%u, consumed=%zd, ret=%zd\n",
@@ -1461,10 +1425,6 @@ ssize_t scsc_bt_shm_h4_write(struct file *file, const char __user *buf, size_t c
 
 	UNUSED(file);
 	UNUSED(offset);
-
-	/* Don't allow any writes after service has been closed */
-	if (!bt_service.service_started)
-		return -EIO;
 
 	/* Only 1 writer is allowed */
 	if (1 != atomic_inc_return(&bt_service.h4_writers)) {
@@ -1572,19 +1532,13 @@ unsigned scsc_bt_shm_h4_poll(struct file *file, poll_table *wait)
 	/* Add the wait queue to the polling queue */
 	poll_wait(file, &bt_service.read_wait, wait);
 
-	/* Return immediately if service has been closed */
-	if (!bt_service.service_started)
-		return POLLOUT;
-
 	/* Has en error been detect then just return with an error */
 	if (((bt_service.bsmhcp_protocol->header.mailbox_hci_evt_write !=
 	      bt_service.bsmhcp_protocol->header.mailbox_hci_evt_read ||
 	      bt_service.bsmhcp_protocol->header.mailbox_acl_rx_write !=
 	      bt_service.bsmhcp_protocol->header.mailbox_acl_rx_read ||
 	      bt_service.bsmhcp_protocol->header.mailbox_acl_free_write !=
-	      bt_service.bsmhcp_protocol->header.mailbox_acl_free_read ||
-	      bt_service.bsmhcp_protocol->header.mailbox_iq_report_write !=
-	      bt_service.bsmhcp_protocol->header.mailbox_iq_report_read) &&
+	      bt_service.bsmhcp_protocol->header.mailbox_acl_free_read) &&
 	     bt_service.read_operation != BT_READ_OP_STOP) ||
 	    (bt_service.read_operation != BT_READ_OP_NONE &&
 	     bt_service.read_operation != BT_READ_OP_STOP) ||
@@ -1648,11 +1602,17 @@ void scsc_bt_shm_exit(void)
 			scsc_service_mifintrbit_unregister_tohost(
 			    bt_service.service, bt_service.bsmhcp_protocol->header.bg_to_ap_int_src);
 		if (h4_irq_mask & 1 << irq_num++)
+			scsc_service_mifintrbit_unregister_tohost(
+			    bt_service.service, bt_service.bsmhcp_protocol->header.fg_to_ap_int_src);
+		if (h4_irq_mask & 1 << irq_num++)
 			scsc_service_mifintrbit_free_fromhost(
 			    bt_service.service, bt_service.bsmhcp_protocol->header.ap_to_bg_int_src, SCSC_MIFINTR_TARGET_R4);
 		if (h4_irq_mask & 1 << irq_num++)
 			scsc_service_mifintrbit_free_fromhost(
 			    bt_service.service, bt_service.bsmhcp_protocol->header.ap_to_fg_int_src, SCSC_MIFINTR_TARGET_R4);
+		if (h4_irq_mask & 1 << irq_num++)
+			scsc_service_mifintrbit_free_fromhost(
+			    bt_service.service, bt_service.bsmhcp_protocol->header.ap_to_fg_m4_int_src, SCSC_MIFINTR_TARGET_M4);
 	}
 
 	/* Clear all control structures */
@@ -1664,4 +1624,3 @@ void scsc_bt_shm_exit(void)
 	memset(bt_service.allocated, 0, sizeof(bt_service.allocated));
 	memset(bt_service.connection_handle_list, 0, sizeof(bt_service.connection_handle_list));
 }
-

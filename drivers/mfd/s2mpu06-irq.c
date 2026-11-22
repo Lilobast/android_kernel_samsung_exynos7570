@@ -438,8 +438,13 @@ int s2mpu06_irq_init(struct s2mpu06_dev *s2mpu06)
 		return ret;
 	}
 
-	if (s2mpu06->pmic_rev)
-		i2c_data &= ~(S2MPU06_IRQSRC_PMIC);	/* Unmask pmic interrupt */
+	/*
+	 * J3: stock unmasks the PMIC source (power key, RTC alarms) only when reg 0x0F bit 0 is clear
+	 * ("rev 1"); on this board the power key never raised an interrupt, so unmask it always.
+	 */
+	pr_err("%s: pmic_rev %d ver 0x%02x intsrc_mask 0x%02x\n", __func__,
+	       s2mpu06->pmic_rev, s2mpu06->pmic_ver, i2c_data);
+	i2c_data &= ~(S2MPU06_IRQSRC_PMIC);	/* Unmask pmic interrupt */
 	i2c_data &= ~(S2MPU06_IRQSRC_CHG);	/* Unmask charger interrupt */
 	i2c_data &= ~(S2MPU06_IRQSRC_FG);	/* Unmask fuelgauge interrupt */
 
@@ -451,6 +456,12 @@ int s2mpu06_irq_init(struct s2mpu06_dev *s2mpu06)
 
 	pr_info("%s:%s s2mpu06_PMIC_REG_INTSRC_MASK=0x%02x\n",
 			MFD_DEV_NAME, __func__, i2c_data);
+	{	/* J3: readback */
+		u8 rb = 0xee;
+
+		s2mpu06_read_reg(s2mpu06->i2c, S2MPU06_PMIC_REG_INTSRC_MASK, &rb);
+		pr_err("%s: INTSRC_MASK wrote 0x%02x read 0x%02x\n", __func__, i2c_data, rb);
+	}
 
 	ret = request_threaded_irq(s2mpu06->irq, NULL, s2mpu06_irq_thread,
 				   IRQF_TRIGGER_LOW | IRQF_ONESHOT,

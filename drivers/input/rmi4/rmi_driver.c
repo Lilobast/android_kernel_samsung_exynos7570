@@ -27,6 +27,10 @@
 #include "rmi_bus.h"
 #include "rmi_driver.h"
 
+#ifndef BUS_RMI
+#define BUS_RMI		0x1D	/* mainline include/uapi/linux/input.h */
+#endif
+
 #define HAS_NONSTANDARD_PDT_MASK 0x40
 #define RMI4_MAX_PAGE 0xff
 #define RMI4_PAGE_SIZE 0x100
@@ -217,13 +221,48 @@ static irqreturn_t rmi_irq_fn(int irq, void *dev_id)
 	return IRQ_HANDLED;
 }
 
+/*
+ * J3 bring-up: polled attention. With the TD4100 (TDDI) ATTN line as an EINT on 4.19 the board power-cycles
+ * within seconds; without an irq in DT, process interrupt requests from a 16 ms delayed work instead.
+ */
+static struct rmi_device *rmi_poll_dev;
+static bool rmi_poll_on;
+static void rmi_poll_fn(struct work_struct *work);
+static DECLARE_DELAYED_WORK(rmi_poll_work, rmi_poll_fn);
+
+static void rmi_poll_fn(struct work_struct *work)
+{
+	if (!rmi_poll_on || !rmi_poll_dev)
+		return;
+	rmi_process_interrupt_requests(rmi_poll_dev);
+	schedule_delayed_work(&rmi_poll_work, msecs_to_jiffies(16));
+}
+
+static void rmi_poll_set(struct rmi_device *rmi_dev, bool on)
+{
+	rmi_poll_dev = rmi_dev;
+	rmi_poll_on = on;
+	if (on)
+		schedule_delayed_work(&rmi_poll_work, msecs_to_jiffies(16));
+	else
+		cancel_delayed_work_sync(&rmi_poll_work);
+}
+
 static int rmi_irq_init(struct rmi_device *rmi_dev)
 {
 	struct rmi_device_platform_data *pdata = rmi_get_platform_data(rmi_dev);
 	struct rmi_driver_data *data = dev_get_drvdata(&rmi_dev->dev);
-	int irq_flags = irq_get_trigger_type(pdata->irq);
+	int irq_flags;
 	int ret;
 
+	if (pdata->irq <= 0) {
+		dev_info(&rmi_dev->dev, "no attention irq: polling every 16 ms\n");
+		data->enabled = true;
+		rmi_poll_set(rmi_dev, true);
+		return 0;
+	}
+
+	irq_flags = irq_get_trigger_type(pdata->irq);
 	if (!irq_flags)
 		irq_flags = IRQF_TRIGGER_LOW;
 
@@ -884,6 +923,11 @@ void rmi_enable_irq(struct rmi_device *rmi_dev, bool clear_wake)
 	int irq_flags;
 	int retval;
 
+	if (irq <= 0) {
+		rmi_poll_set(rmi_dev, true);
+		return;
+	}
+
 	mutex_lock(&data->enabled_mutex);
 
 	if (data->enabled)
@@ -918,6 +962,11 @@ void rmi_disable_irq(struct rmi_device *rmi_dev, bool enable_wake)
 	struct rmi4_attn_data attn_data = {0};
 	int irq = pdata->irq;
 	int retval, count;
+
+	if (irq <= 0) {
+		rmi_poll_set(rmi_dev, false);
+		return;
+	}
 
 	mutex_lock(&data->enabled_mutex);
 

@@ -91,3 +91,4 @@ obj-$(CONFIG_EXYNOS_GNSS_IF) += gnssif/
 obj-$(CONFIG_EXYNOS_CPU_PERF)	+= exynos_cpu_perf/
 
 obj-$(CONFIG_EXYNOS_DEBUG_FREQ)	+= exynos_debug_freq.o
+obj-$(CONFIG_SOC_EXYNOS7570)	+= j3-pm.o

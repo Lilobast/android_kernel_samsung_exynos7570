@@ -64,7 +64,11 @@
 			 */
 			regulators {
 				buck1_reg: BUCK1 {
-					/* 4.19 reads vsel 0 here (DVS rail?): no range, so the core never "brings" it */
+					/*
+					 * G3D rail (Panfrost mali-supply). No voltage range: with one (600-1000 mV) the
+					 * kernel hung before the console came up (4.19 reads vsel 0 here, DVS rail?), so
+					 * it stays at its boot 900 mV and the GPU OPPs all ask for 900 mV.
+					 */
 					regulator-name = "BUCK1";
 					regulator-always-on;
 					regulator-boot-on;
@@ -179,6 +183,13 @@
 					regulator-max-microvolt = <2000000>;
 					regulator-ramp-delay = <12000>;
 					regulator-always-on;	/* bring-up */
+					regulator-initial-mode = <0>;
+				};
+				ldo16_reg: LDO16 {
+					regulator-name = "VDD_MOTOR_3P3";
+					regulator-min-microvolt = <3300000>;
+					regulator-max-microvolt = <3300000>;
+					regulator-ramp-delay = <12000>;
 					regulator-initial-mode = <0>;
 				};
 				ldo17_reg: LDO17 {

@@ -403,7 +403,29 @@ static struct {
 #undef PROP
 };
 
+void *kbase_j3_t830_prop_buffer;
+
+static int __kbase_gpuprops_populate_user_buffer(struct kbase_device *kbdev);
+
 int kbase_gpuprops_populate_user_buffer(struct kbase_device *kbdev)
+{
+	struct kbase_gpu_props *kprops = &kbdev->gpu_props;
+	u32 id = kprops->props.raw_props.gpu_id;
+	int err;
+
+	/* J3: T830-identity copy first (0x0830 r0p1 status 0: the 7870 DDK build), then the real one */
+	kprops->props.raw_props.gpu_id = (0x0830u << 16) | 0x0010u;
+	kbase_gpuprops_update_core_props_gpu_id(&kprops->props);
+	err = __kbase_gpuprops_populate_user_buffer(kbdev);
+	kprops->props.raw_props.gpu_id = id;
+	kbase_gpuprops_update_core_props_gpu_id(&kprops->props);
+	if (err)
+		return err;
+	kbase_j3_t830_prop_buffer = kprops->prop_buffer;
+	return __kbase_gpuprops_populate_user_buffer(kbdev);
+}
+
+static int __kbase_gpuprops_populate_user_buffer(struct kbase_device *kbdev)
 {
 	struct kbase_gpu_props *kprops = &kbdev->gpu_props;
 	struct base_gpu_props *props = &kprops->props;

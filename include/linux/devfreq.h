@@ -263,6 +263,7 @@ struct devfreq_notifier_block {
 struct devfreq_simple_ondemand_data {
 	unsigned int upthreshold;
 	unsigned int downdifferential;
+	unsigned int multiplication_weight;	/* J3: used by the Samsung governor, 0 = default (100) */
 	unsigned int simple_scaling;
 	unsigned long cal_qos_max;
 	int pm_qos_class;

@@ -359,6 +359,37 @@ static void j3_usb_kick_fn(struct work_struct *w)
 }
 static DECLARE_DELAYED_WORK(j3_usb_kick, j3_usb_kick_fn);
 
+/* Software cable re-plug of the gadget, after the USB PHY reference moved between AP and WLBT (SCSC mx140_clk) */
+static void j3_usb_replug_fn(struct work_struct *w)
+{
+	struct device_node *np = of_find_compatible_node(NULL, NULL, "samsung,exynos-dwusb");
+	struct platform_device *pdev = np ? of_find_device_by_node(np) : NULL;
+
+	if (pdev) {
+		dwc3_exynos_vbus_event(&pdev->dev, false);
+		msleep(500);
+		dwc3_exynos_vbus_event(&pdev->dev, true);
+	}
+	pr_info("j3-bringup: USB re-plug after the 20 MHz reference change\n");
+	of_node_put(np);
+}
+static DECLARE_WORK(j3_usb_replug_work, j3_usb_replug_fn);
+
+void j3_usb_replug(void)
+{
+	schedule_work(&j3_usb_replug_work);
+}
+EXPORT_SYMBOL(j3_usb_replug);
+
+static int j3_replug_set(const char *val, const struct kernel_param *kp)
+{
+	pr_err("j3-bringup: re-plug from sysfs\n");
+	j3_usb_replug();
+	return 0;
+}
+static const struct kernel_param_ops j3_replug_ops = { .set = j3_replug_set };
+module_param_cb(replug, &j3_replug_ops, NULL, 0200);
+
 /* Bring-up: what the 7570 clock driver (pwrcal) reports for the clocks being moved off stand-ins */
 static void j3_dump_clocks(void)
 {

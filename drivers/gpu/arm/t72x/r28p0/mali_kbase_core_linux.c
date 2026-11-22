@@ -547,11 +547,21 @@ static int kbase_api_job_submit(struct kbase_context *kctx,
 			submit->stride, false);
 }
 
+extern void *kbase_j3_t830_prop_buffer;
+static bool j3_t830_64;
+module_param(j3_t830_64, bool, 0644);
+MODULE_PARM_DESC(j3_t830_64, "J3: report the GPU as Mali-T830 to 64-bit clients (arm64 7870 r28p0 blob)");
+
 static int kbase_api_get_gpuprops(struct kbase_context *kctx,
 		struct kbase_ioctl_get_gpuprops *get_props)
 {
 	struct kbase_gpu_props *kprops = &kctx->kbdev->gpu_props;
+	void *buf = kprops->prop_buffer;
 	int err;
+
+	if (j3_t830_64 && kbase_j3_t830_prop_buffer &&
+	    !kbase_ctx_flag(kctx, KCTX_COMPAT))
+		buf = kbase_j3_t830_prop_buffer;
 
 	if (get_props->flags != 0) {
 		dev_err(kctx->kbdev->dev, "Unsupported flags to get_gpuprops");
@@ -564,7 +574,7 @@ static int kbase_api_get_gpuprops(struct kbase_context *kctx,
 		return -EINVAL;
 
 	err = copy_to_user(u64_to_user_ptr(get_props->buffer),
-			kprops->prop_buffer,
+			buf,
 			kprops->prop_buffer_size);
 	if (err)
 		return -EFAULT;

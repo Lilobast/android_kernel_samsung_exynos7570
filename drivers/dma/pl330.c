@@ -1234,7 +1234,8 @@ static inline int _ldst_peripheral(struct pl330_dmac *pl330,
 		off += _emit_store(dry_run, &buf[off], cond, pxs->desc->rqtype,
 			pxs->desc->peri);
 
-		if (pxs->desc->rqtype == DMA_MEM_TO_DEV) {
+		if (pxs->desc->rqtype == DMA_MEM_TO_DEV ||
+		    pxs->desc->rqtype == DMA_DEV_TO_MEM) { /* J3: stock flushes after dev->mem too */
 			if (!(pl330->quirks & PL330_QUIRK_BROKEN_NO_FLUSHP))
 				off += _emit_FLUSHP(dry_run, &buf[off], pxs->desc->peri);
 		}
@@ -3154,13 +3155,17 @@ int pl330_dma_getposition(struct dma_chan *chan,
 		return -EINVAL;
 
 	thrd = pch->thread;
+	if (unlikely(!thrd))
+		return -EINVAL;
 	regs = pch->dmac->base;
 
 	*src = readl(regs + SA(thrd->id));
 	*dst = readl(regs + DA(thrd->id));
 
-	*src |= (dma_addr_t)readl(thrd->ar_wrapper) << 32;
-	*dst |= (dma_addr_t)readl(thrd->aw_wrapper) << 32;
+	if (thrd->ar_wrapper)
+		*src |= (dma_addr_t)readl(thrd->ar_wrapper) << 32;
+	if (thrd->aw_wrapper)
+		*dst |= (dma_addr_t)readl(thrd->aw_wrapper) << 32;
 
 	return 0;
 }

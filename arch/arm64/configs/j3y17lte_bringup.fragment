@@ -113,3 +113,13 @@ CONFIG_DRM_PANEL_SAMSUNG_TD4100_J3Y17=y
 # CONFIG_DRM_EXYNOS_VIDI is not set
 # CONFIG_DRM_EXYNOS_G2D is not set
 # CONFIG_DRM_EXYNOS_IPP is not set
+
+# Input: Synaptics RMI4 touch (TD4100 TDDI), polled gpio keys (wakeup EINTs do not fire yet)
+CONFIG_RMI4_CORE=y
+CONFIG_RMI4_I2C=y
+CONFIG_RMI4_F11=y
+CONFIG_RMI4_F12=y
+CONFIG_KEYBOARD_GPIO_POLLED=y
+# Bring-up debugging: /dev/mem (toybox devmem for MMIO), gpio sysfs (debugfs breaks the Mali build)
+CONFIG_DEVMEM=y
+CONFIG_GPIO_SYSFS=y

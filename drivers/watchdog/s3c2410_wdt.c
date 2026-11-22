@@ -1193,12 +1193,23 @@ static int s3c2410wdt_panic_handler(struct notifier_block *nb,
 	return 0;
 }
 
+/*
+ * J3 bring-up: an emergency watchdog reset makes the S2MPU06 power-cycle the board (WTSR): RAM log lost,
+ * S-Boot then boots LP charging mode with the cable in. Panic instead so the cause lands in last_kmsg.
+ */
+static bool emerg_panic = true;
+module_param(emerg_panic, bool, 0644);
+
 inline int __s3c2410wdt_set_emergency_reset(unsigned int timeout_cnt, int index, unsigned long addr)
 {
 	struct s3c2410_wdt *wdt = s3c_wdt[index];
 	unsigned int wtdat = 0;
 	unsigned int wtcnt = wtdat + timeout_cnt;
 	unsigned long wtcon;
+
+	if (emerg_panic && atomic_read(&panic_cpu) == PANIC_CPU_INVALID)
+		panic("s3c2410_wdt: emergency reset (cnt %u, wdt %d) requested by %pS",
+		      timeout_cnt, index, (void *)addr);
 
 	if (!wdt)
 		return -ENODEV;

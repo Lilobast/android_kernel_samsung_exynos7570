@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0
+/* J3 vibrator motor: S2MPU06 LDO16 = VDD_MOTOR_3P3 (stock eur_open_04 sec_vib, ldo_type 0 = PMIC LDO) */
+/ {
+	j3_vibrator {
+		compatible = "samsung,j3-vibrator";
+		vdd-supply = <&ldo16_reg>;
+	};
+};

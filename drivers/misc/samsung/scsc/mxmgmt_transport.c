@@ -1,6 +1,6 @@
 /****************************************************************************
  *
- * Copyright (c) 2014 - 2017 Samsung Electronics Co., Ltd. All rights reserved
+ * Copyright (c) 2014 - 2016 Samsung Electronics Co., Ltd. All rights reserved
  *
  ****************************************************************************/
 
@@ -200,7 +200,6 @@ static int mxmgmt_thread_start(struct mxmgmt_transport *mxmgmt_transport)
 
 static void mgmt_thread_stop(struct mxmgmt_transport *mxmgmt_transport)
 {
-	unsigned long left_jiffies;
 	struct  mxmgmt_thread *th = &mxmgmt_transport->mxmgmt_thread;
 
 	if (!th->task) {
@@ -211,14 +210,10 @@ static void mgmt_thread_stop(struct mxmgmt_transport *mxmgmt_transport)
 	kthread_stop(th->task);
 	/* wait until th stopped */
 #define MGMT_THREAD_STOP_TMO_SEC   (3)
-	left_jiffies =
-		wait_for_completion_timeout(&th->completion, msecs_to_jiffies(MGMT_THREAD_STOP_TMO_SEC*1000));
-	if (!left_jiffies)
-		SCSC_TAG_ERR(MXMGT_TRANS, "Failed to stop mgmt_thread %s\n",
-			     th->name);
-	else
-		th->task = NULL;
+	wait_for_completion_timeout(&th->completion, msecs_to_jiffies(MGMT_THREAD_STOP_TMO_SEC*1000));
+	th->task = NULL;
 }
+
 
 void mxmgmt_transport_release(struct mxmgmt_transport *mxmgmt_transport)
 {
@@ -294,14 +289,9 @@ void mxmgmt_transport_send(struct mxmgmt_transport *mxmgmt_transport, enum mxmgr
 			   void *message, uint32_t message_length)
 {
 	struct mxmgr_message transport_msg = { .channel_id = channel_id };
-	bool res;
 
 	const void           *bufs[2] = { &transport_msg.channel_id, message };
 	uint32_t             buf_lengths[2] = { sizeof(transport_msg.channel_id), message_length };
 
-	res = mif_stream_write_gather(&mxmgmt_transport->mif_ostream, bufs, buf_lengths, 2);
-
-	if (res == false)
-		SCSC_TAG_ERR(MXMGT_TRANS, "mif_stream_write_gather message error. Channel %d message_len %u\n",
-					  channel_id, message_length);
+	mif_stream_write_gather(&mxmgmt_transport->mif_ostream, bufs, buf_lengths, 2);
 }

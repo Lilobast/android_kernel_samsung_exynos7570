@@ -1,6 +1,6 @@
 /****************************************************************************
  *
- * Copyright (c) 2014 - 2017 Samsung Electronics Co., Ltd. All rights reserved
+ * Copyright (c) 2014 - 2016 Samsung Electronics Co., Ltd. All rights reserved
  *
  ****************************************************************************/
 
@@ -18,7 +18,6 @@ void mxproc_remove_ctrl_proc_dir(struct mxproc *mxproc);
 int mxproc_create_info_proc_dir(struct mxproc *mxproc, struct mxman *mxman);
 void mxproc_remove_info_proc_dir(struct mxproc *mxproc);
 extern int scsc_mx_list_services(struct mxman *mxman_p, char *buf, const size_t bufsz);
-extern int mxman_print_rf_hw_version(struct mxman *mxman, char *buf, const size_t bufsz);
 
 struct mxproc {
 	struct mxman          *mxman;

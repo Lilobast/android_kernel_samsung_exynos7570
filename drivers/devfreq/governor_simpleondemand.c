@@ -51,6 +51,11 @@ static int devfreq_simple_ondemand_func(struct devfreq *df,
 	unsigned long min = (df->min_freq) ? df->min_freq : 0;
 	unsigned long pm_qos_min = 0;
 
+	if (!data) {	/* J3: Panfrost (no PM QoS data) */
+		dfso_upthreshold = 50;
+		dfso_downdifferential = 10;
+	}
+
 	if (data && !df->disabled_pm_qos) {
 		pm_qos_min = pm_qos_request(data->pm_qos_class);
 		if (pm_qos_min >= data->cal_qos_max) {
@@ -170,7 +175,7 @@ static int devfreq_simple_ondemand_register_notifier(struct devfreq *df)
 	struct devfreq_simple_ondemand_data *data = df->data;
 
 	if (!data)
-		return -EINVAL;
+		return 0;	/* J3: no PM QoS class without data */
 
 	data->nb.df = df;
 	data->nb.nb.notifier_call = devfreq_simple_ondemand_notifier;
@@ -190,6 +195,8 @@ static int devfreq_simple_ondemand_unregister_notifier(struct devfreq *df)
 {
 	struct devfreq_simple_ondemand_data *data = df->data;
 
+	if (!data)
+		return 0;	/* J3 */
 	return pm_qos_remove_notifier(data->pm_qos_class, &data->nb.nb);
 }
 

@@ -45,7 +45,7 @@
 					dev = "/dev/block/platform/13540000.dwmmc0/by-name/SYSTEM";
 					type = "ext4";
 					mnt_flags = "ro";
-					fsmgr_flags = "wait,verify";
+					fsmgr_flags = "wait";	/* no AVB / legacy verity metadata in the images */
 				};
 			};
 		};
@@ -225,7 +225,7 @@
 		};
 		/* exynos-snapshot area (ess_setup=0x46600000): header, log_kernel, log_pstore, sec logs */
 		exynos_ss@46600000 {
-			reg = <0x0 0x46600000 0xc00000>;
+			reg = <0x0 0x46600000 0xb00000>;	/* J3: last 1 MB = ramoops */
 			no-map;
 		};
 		/*
@@ -237,6 +237,18 @@
 		sec_debug_magic@45000000 {
 			compatible = "exynos,sec_debug_magic";
 			reg = <0x0 0x45000000 0x1000>;
+		};
+		/*
+		 * ION CMA heap for DECON scanout buffers (no IOMMU on the 7570 DECON): gralloc allocates
+		 * GRALLOC_USAGE_HW_FB buffers here, drm_hwcomposer imports them as DRM framebuffers.
+		 */
+		ion_video_frame {
+			compatible = "exynos9820-ion";
+			size = <0x6000000>;	/* 96 MB: client targets + app layers for overlays */
+			alignment = <0x0 0x400000>;	/* 4.19: alignment uses #address-cells */
+			ion,heapname = "vframe_heap";
+			ion,reusable;
+			ion,alignment = <0x10000>;
 		};
 		tima@52800000 {
 			reg = <0x0 0x52800000 0x200000>;
@@ -268,8 +280,9 @@
 			no-map;
 		};
 		wifibt_if@79000000 {
+			/* SCSC mx140 shared memory: RESERVEDMEM_OF_DECLARE in platform_mif.c, mapped (vmap of its pages) */
+			compatible = "exynos,wifibt_if";
 			reg = <0x0 0x79000000 0x400000>;
-			no-map;
 		};
 		crypto@79400000 {
 			reg = <0x0 0x79400000 0x800000>;
@@ -481,3 +494,4 @@
 #include "exynos7570-j3y17lte-pmic.dtsi"
 #include "exynos7570-j3y17lte-battery.dtsi"
 #include "exynos7570-j3y17lte-display.dtsi"
+#include "exynos7570-j3y17lte-input.dtsi"

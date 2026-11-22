@@ -142,6 +142,7 @@ static void exynos_drm_plane_reset(struct drm_plane *plane)
 		plane->state = &exynos_state->base;
 		plane->state->plane = plane;
 		plane->state->zpos = exynos_plane->config->zpos;
+		plane->state->alpha = DRM_BLEND_ALPHA_OPAQUE;	/* J3: the state is zero-filled */
 	}
 }
 
@@ -157,6 +158,7 @@ exynos_drm_plane_duplicate_state(struct drm_plane *plane)
 		return NULL;
 
 	__drm_atomic_helper_plane_duplicate_state(plane, &copy->base);
+	copy->blend = exynos_state->blend;
 	return &copy->base;
 }
 
@@ -169,6 +171,28 @@ static void exynos_drm_plane_destroy_state(struct drm_plane *plane,
 	kfree(old_exynos_state);
 }
 
+/* J3: driver-local "pixel blend mode" (the core property arrived in 4.20) */
+static struct drm_property *exynos_blend_prop;
+
+static int exynos_drm_plane_set_property(struct drm_plane *plane, struct drm_plane_state *state,
+					 struct drm_property *property, uint64_t val)
+{
+	if (property != exynos_blend_prop || val > EXYNOS_BLEND_NONE)
+		return -EINVAL;
+	to_exynos_plane_state(state)->blend = val;
+	return 0;
+}
+
+static int exynos_drm_plane_get_property(struct drm_plane *plane,
+					 const struct drm_plane_state *state,
+					 struct drm_property *property, uint64_t *val)
+{
+	if (property != exynos_blend_prop)
+		return -EINVAL;
+	*val = container_of(state, struct exynos_drm_plane_state, base)->blend;
+	return 0;
+}
+
 static struct drm_plane_funcs exynos_plane_funcs = {
 	.update_plane	= drm_atomic_helper_update_plane,
 	.disable_plane	= drm_atomic_helper_disable_plane,
@@ -176,6 +200,8 @@ static struct drm_plane_funcs exynos_plane_funcs = {
 	.reset		= exynos_drm_plane_reset,
 	.atomic_duplicate_state = exynos_drm_plane_duplicate_state,
 	.atomic_destroy_state = exynos_drm_plane_destroy_state,
+	.atomic_set_property = exynos_drm_plane_set_property,
+	.atomic_get_property = exynos_drm_plane_get_property,
 };
 
 static int
@@ -241,6 +267,10 @@ static int exynos_plane_atomic_check(struct drm_plane *plane,
 
 	if (!state->crtc || !state->fb)
 		return 0;
+
+	/* J3: the bottom DECON window has no blend stage (3.18 applies plane alpha to windows >= 1 only) */
+	if (exynos_plane->index == 0 && (state->alpha >> 8) < 0xff)
+		return -EINVAL;
 
 	/* translate state into exynos_state */
 	exynos_plane_mode_set(exynos_state);
@@ -319,6 +349,22 @@ int exynos_plane_init(struct drm_device *dev,
 
 	exynos_plane_attach_zpos_property(&exynos_plane->base, config->zpos,
 			   !(config->capabilities & EXYNOS_DRM_PLANE_CAP_ZPOS));
+
+	if (!exynos_blend_prop) {
+		static const struct drm_prop_enum_list blend_list[] = {
+			{ EXYNOS_BLEND_PREMULTI, "Pre-multiplied" },
+			{ EXYNOS_BLEND_COVERAGE, "Coverage" },
+			{ EXYNOS_BLEND_NONE, "None" },
+		};
+
+		exynos_blend_prop = drm_property_create_enum(dev, 0, "pixel blend mode",
+							     blend_list, ARRAY_SIZE(blend_list));
+	}
+	if (exynos_blend_prop)
+		drm_object_attach_property(&exynos_plane->base.base, exynos_blend_prop,
+					   EXYNOS_BLEND_PREMULTI);
+	/* J3: per-plane constant alpha (DECON ALPHA0) */
+	drm_plane_create_alpha_property(&exynos_plane->base);
 
 	return 0;
 }

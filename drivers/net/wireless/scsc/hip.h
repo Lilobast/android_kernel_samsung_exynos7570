@@ -1,6 +1,6 @@
 /*****************************************************************************
  *
- * Copyright (c) 2012 - 2018 Samsung Electronics Co., Ltd. All rights reserved
+ * Copyright (c) 2012 - 2016 Samsung Electronics Co., Ltd. All rights reserved
  *
  ****************************************************************************/
 
@@ -9,7 +9,6 @@
 
 #include <linux/types.h>
 #include <linux/device.h>
-#include <linux/skbuff.h>
 
 struct slsi_dev;
 
@@ -51,21 +50,29 @@ struct slsi_hip {
 
 #define SLSI_HIP_PARAM_SLOT_COUNT 2
 
+/****************************** Configuration ********************************/
+struct slsi_hip_card_params {
+	u32 zero_copy;
+	u32 traffic_qlen;
+	u32 th_max_slots;
+	u32 fh_max_slots;
+	u32 led_mask;
+	u32 poll_period;
+	u32 tx_window_segment_size;
+	u32 tx_force_pull_mode;
+	s32 mparam_slot_count[SLSI_HIP_PARAM_SLOT_COUNT];
+	u32 minVifDurationEapol;
+	u32 minVifDurationDhcp;
+	u32 minVifDurationArp;
+	u16 minVifDurationPacketFilter;
+};
+
 int slsi_hip_init(struct slsi_dev *sdev, struct device *dev);
 void slsi_hip_deinit(struct slsi_dev *sdev);
 
-int slsi_hip_start(struct slsi_dev *sdev);
+int slsi_hip_start(struct slsi_dev *sdev, struct slsi_hip_card_params *hip_param);
 int slsi_hip_setup(struct slsi_dev *sdev);
-int slsi_hip_consume_smapper_entry(struct slsi_dev *sdev, struct sk_buff *skb);
-void *slsi_hip_get_skb_data_from_smapper(struct slsi_dev *sdev, struct sk_buff *skb);
-struct sk_buff *slsi_hip_get_skb_from_smapper(struct slsi_dev *sdev, struct sk_buff *skb);
 int slsi_hip_stop(struct slsi_dev *sdev);
-#ifdef CONFIG_SCSC_WLAN_RX_NAPI
-void slsi_hip_set_napi_cpu(struct slsi_dev *sdev, u8 napi_cpu, bool perf_mode);
-void slsi_hip_reprocess_skipped_ctrl_bh(struct slsi_dev *sdev);
-#else
-void slsi_hip_reprocess_skipped_data_bh(struct slsi_dev *sdev);
-#endif
 
 /* Forward declaration */
 struct sap_api;
@@ -80,6 +87,6 @@ int slsi_hip_rx(struct slsi_dev *sdev, struct sk_buff *skb);
 /* SAP setup once we receive SAP versions */
 int slsi_hip_sap_setup(struct slsi_dev *sdev);
 /* Allow the SAP to act on a buffer in the free list. */
-int slsi_hip_tx_done(struct slsi_dev *sdev, u8 vif, u8 peer_index, u8 ac);
+int slsi_hip_tx_done(struct slsi_dev *sdev, u16 colour);
 
 #endif

@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Galaxy J3 2017 (j3y17lte) with the upstream Panfrost GPU driver instead of the Mali r28p0 kbase.
+ */
+#include "exynos7570-j3y17lte-bringup.dts"
+#include "exynos7570-j3y17lte-audio.dtsi"
+#include "exynos7570-j3y17lte-nfc.dtsi"
+#include "exynos7570-j3y17lte-sensors.dtsi"
+#include "exynos7570-j3y17lte-vib.dtsi"
+
+&mali {
+	compatible = "samsung,exynos7570-mali", "arm,mali-t720";
+	interrupt-names = "job", "mmu", "gpu";
+	clock-names = "core";
+	mali-supply = <&buck1_reg>;
+	operating-points-v2 = <&gpu_opp_table>;
+};
+
+/ {
+	gpu_opp_table: gpu-opp-table {
+		compatible = "operating-points-v2";
+		/* pwrcal G3D levels; BUCK1 stays at 900 mV (stock nominal 415-830 MHz) */
+
+		opp-350000000 {
+			opp-hz = /bits/ 64 <350000000>;
+			opp-microvolt = <900000>;
+		};
+
+		opp-415000000 {
+			opp-hz = /bits/ 64 <415000000>;
+			opp-microvolt = <900000>;
+		};
+
+		opp-553000000 {
+			opp-hz = /bits/ 64 <553000000>;
+			opp-microvolt = <900000>;
+		};
+
+		opp-666000000 {
+			opp-hz = /bits/ 64 <666000000>;
+			opp-microvolt = <900000>;
+		};
+
+		opp-830000000 {
+			opp-hz = /bits/ 64 <830000000>;
+			opp-microvolt = <900000>;
+		};
+	};
+};
+
+/* Samsung SCSC mx140 Wi-Fi/BT (3.18 exynos7570-rev01.dtsi). The USB PHY 20 MHz reference is the WLBT WPLL:
+ * usbpll,owner lets the driver hand it between the AP and the WLBT firmware (clk20mhz service). */
+/ {
+	cmu_fsys: cmu_fsys@13730000 {
+		compatible = "samsung,exynos7570-cmu_fsys", "syscon";
+		reg = <0x0 0x13730000 0x2000>;
+	};
+
+	scsc_wifibt: scsc_wifibt@10580000 {
+		compatible = "samsung,scsc_wifibt";
+		reg = <0x0 0x10580000 0x180>;	/* MAILBOX_WLBT */
+		interrupts = <0 376 4>, <0 21 4>, <0 476 4>;
+		interrupt-names = "MBOX", "ALIVE", "WDOG";
+		samsung,syscon-phandle = <&pmu_system_controller>;
+		samsung,syscon-cmu_fsys = <&cmu_fsys>;
+		usbpll,owner = "y";
+		usbpll,udelay = <20>;
+		status = "okay";
+	};
+};
+#include "exynos7570-j3y17lte-ramoops.dtsi"

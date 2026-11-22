@@ -791,6 +791,10 @@ config LEDS_AW36518
 
 	  Say Y to enable this driver.
 
+config LEDS_J3_VIB
+	tristate "Galaxy J3 2017 vibrator motor (LDO switched)"
+	depends on LEDS_CLASS && REGULATOR && OF
+
 comment "LED Triggers"
 source "drivers/leds/trigger/Kconfig"
 

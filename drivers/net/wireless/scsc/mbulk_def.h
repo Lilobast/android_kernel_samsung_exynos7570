@@ -1,6 +1,6 @@
 /******************************************************************************
  *
- * Copyright (c) 2014 - 2017 Samsung Electronics Co., Ltd. All rights reserved
+ * Copyright (c) 2014 - 2016 Samsung Electronics Co., Ltd. All rights reserved
  *
  *****************************************************************************/
 
@@ -59,7 +59,7 @@ struct mbulk {
 #define MBULK_F_SIG                 (1 << 0) /** has a signal after mbulk descriptor*/
 #define MBULK_F_READONLY            (1 << 1) /** is read-only */
 #define MBULK_F_OBOUND              (1 << 2) /** other CPU(host) owns the buffer */
-#define MBULK_F_WAKEUP		    (1 << 3) /** frame waking up the host */
+#define MBULK_F_WAKEUP              (1 << 3) /** frame waking up the host */
 #define MBULK_F_FREE                (1 << 5) /** mbulk alreay freed */
 #define MBULK_F_CHAIN_HEAD          (1 << 6) /** is an head in scatter/gather chain */
 #define MBULK_F_CHAIN               (1 << 7) /** is scatter/gather chain */

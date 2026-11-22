@@ -1,0 +1,8 @@
+config SND_SOC_SAMSUNG_J3
+	bool "Galaxy J3 2017 audio: Exynos 7570 I2S/LPASS/EAX + COD9002X + AUDMIXER (3.18 port)"
+	depends on SND_SOC && ARCH_EXYNOS
+	select SAMSUNG_DMADEV
+	select REGMAP_MMIO
+	select SND_SOC_GENERIC_DMAENGINE_PCM
+	help
+	  The Samsung 3.18 sound stack of the Galaxy J3 2017 (universal7570 + cod9002x machine driver).

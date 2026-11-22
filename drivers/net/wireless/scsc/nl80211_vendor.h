@@ -1,6 +1,6 @@
 /*****************************************************************************
  *
- * Copyright (c) 2012 - 2021 Samsung Electronics Co., Ltd. All rights reserved
+ * Copyright (c) 2012 - 2019 Samsung Electronics Co., Ltd. All rights reserved
  *
  ****************************************************************************/
 
@@ -13,10 +13,9 @@
 #define OUI_SAMSUNG                                     0x0000f0
 #define SLSI_NL80211_GSCAN_SUBCMD_RANGE_START           0x1000
 #define SLSI_NL80211_GSCAN_EVENT_RANGE_START            0x01
-#define SLSI_NL80211_RTT_SUBCMD_RANGE_START             0x1100
-#define SLSI_NL80211_LOGGING_SUBCMD_RANGE_START         0x1400
+#define SLSI_NL80211_LOGGING_SUBCMD_RANGE_START           0x1400
 #define SLSI_NL80211_NAN_SUBCMD_RANGE_START             0x1500
-#define SLSI_NL80211_APF_SUBCMD_RANGE_START             0x1600
+#define SLSI_NL80211_RTT_SUBCMD_RANGE_START    0x1100
 #define SLSI_GSCAN_SCAN_ID_START                        0x410
 #define SLSI_GSCAN_SCAN_ID_END                          0x500
 
@@ -37,6 +36,8 @@
 #define SLSI_REPORT_EVENTS_NO_BATCH                     (4)
 
 #define SLSI_NL_ATTRIBUTE_U32_LEN                       (NLA_HDRLEN + 4)
+#define SLSI_NL_ATTRIBUTE_COUNTRY_CODE                  (4)
+#define SLSI_NL_ATTRIBUTE_LATENCY_MODE                  (5)
 
 #define SLSI_NL_VENDOR_ID_OVERHEAD                      SLSI_NL_ATTRIBUTE_U32_LEN
 #define SLSI_NL_VENDOR_SUBCMD_OVERHEAD                  SLSI_NL_ATTRIBUTE_U32_LEN
@@ -93,57 +94,19 @@
 #define SLSI_WIFI_HAL_FEATURE_LOW_LATENCY        0x40000000    /* Low Latency modes */
 #define SLSI_WIFI_HAL_FEATURE_P2P_RAND_MAC       0x80000000    /* Random P2P MAC */
 
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 3, 0) || (defined(SCSC_SEP_VERSION) && SCSC_SEP_VERSION >= 14))
-#define SLSI_ATTRIBUTE_START_VAL 1
-#else
-#define SLSI_ATTRIBUTE_START_VAL 0
-#endif
-
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 3, 0))
-#define SLSI_NL_ATTRIBUTE_COUNTRY_CODE 4
-#define SLSI_NL_ATTRIBUTE_LATENCY_MODE 5
-#define SLSI_NL_ATTRIBUTE_TX_POWER_SCENARIO 6
-#define SLSI_NL_ATTRIBUTE_COUNTRY_CODE_FALL_BACK 1
-#define SLSI_NL_ATTRIBUTE_LATENCY_MODE_FALL_BACK 1
-#define SLSI_NL_ATTRIBUTE_TX_POWER_SCENARIO_FALL_BACK 1
-#endif
-
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 3, 0))
-enum slsi_low_latency_attr {
-	SLSI_NL_ATTRIBUTE_LATENCY_MODE = 1,
-	SLSI_NL_ATTRIBUTE_LATENCY_MAX
-};
-
-enum slsi_country_code_attr {
-	SLSI_NL_ATTRIBUTE_COUNTRY_CODE = 1,
-	SLSI_NL_ATTRIBUTE_COUNTRY_CODE_MAX
-};
-
-enum slsi_tx_power_scenario_attr {
-	SLSI_NL_ATTRIBUTE_TX_POWER_SCENARIO = 1,
-	SLSI_NL_ATTRIBUTE_TX_POWER_SCENARIO_MAX
-};
-#endif
-
 enum slsi_wifi_attr {
-	SLSI_NL_ATTRIBUTE_ND_OFFLOAD_VALUE = SLSI_ATTRIBUTE_START_VAL,
-	SLSI_NL_ATTRIBUTE_PNO_RANDOM_MAC_OUI,
-	SLSI_NL_ATTRIBUTE_MAC_OUI_MAX
+	SLSI_NL_ATTRIBUTE_ND_OFFLOAD_VALUE = 0,
+	SLSI_NL_ATTRIBUTE_PNO_RANDOM_MAC_OUI
 };
 
-enum SLSI_APF_ATTRIBUTES {
-	SLSI_APF_ATTR_VERSION = 0,
-	SLSI_APF_ATTR_MAX_LEN,
-	SLSI_APF_ATTR_PROGRAM,
-	SLSI_APF_ATTR_PROGRAM_LEN,
-	SLSI_APF_ATTR_MAX
+enum slsi_wifi_softap_attr {
+	SLSI_NL_ATTRIBUTE_AP_IFACE_NAME
 };
 
 enum SLSI_ROAM_ATTRIBUTES {
 	SLSI_NL_ATTR_MAX_BLACKLIST_SIZE,
 	SLSI_NL_ATTR_MAX_WHITELIST_SIZE,
-	SLSI_NL_ATTR_ROAM_STATE,
-	SLSI_NL_ATTR_ROAM_MAX
+	SLSI_NL_ATTR_ROAM_STATE
 };
 
 enum slsi_acs_attr_offload {
@@ -164,41 +127,6 @@ enum slsi_acs_attr_offload {
 	SLSI_ACS_ATTR_MAX =
 	SLSI_ACS_ATTR_AFTER_LAST - 1
 };
-
-enum slsi_scan_attr_config {
-	SLSI_SCAN_DEFAULT_IE_LEN = 1,
-	SLSI_SCAN_DEFAULT_IES,
-	/* keep last */
-	SLSI_SCAN_DEFAULT_AFTER_LAST,
-	SLSI_SCAN_DEFAULT_MAX =
-	SLSI_SCAN_DEFAULT_AFTER_LAST - 1,
-};
-
-#ifdef CONFIG_SLSI_WLAN_STA_FWD_BEACON
-enum slsi_wips_attr {
-	SLSI_WLAN_VENDOR_ATTR_FORWARD_BEACON_SSID = 0,
-	SLSI_WLAN_VENDOR_ATTR_FORWARD_BEACON_BSSID,
-	SLSI_WLAN_VENDOR_ATTR_FORWARD_BEACON_CHANNEL,
-	SLSI_WLAN_VENDOR_ATTR_FORWARD_BEACON_BCN_INTERVAL,
-	SLSI_WLAN_VENDOR_ATTR_FORWARD_BEACON_TIME_STAMP1,
-	SLSI_WLAN_VENDOR_ATTR_FORWARD_BEACON_TIME_STAMP2,
-	SLSI_WLAN_VENDOR_ATTR_FORWARD_BEACON_SYS_TIME,
-	SLSI_WLAN_VENDOR_ATTR_FORWARD_BEACON_MAX
-};
-
-enum slsi_wips_abort_attr {
-	SLSI_WLAN_VENDOR_ATTR_FORWARD_BEACON_ABORT = 0,
-	SLSI_WLAN_VENDOR_ATTR_FORWARD_BEACON_ABORT_MAX,
-};
-
-enum slsi_forward_beacon_abort_reason {
-	SLSI_FORWARD_BEACON_ABORT_REASON_UNSPECIFIED = 0,
-	SLSI_FORWARD_BEACON_ABORT_REASON_SCANNING,
-	SLSI_FORWARD_BEACON_ABORT_REASON_ROAMING,
-	SLSI_FORWARD_BEACON_ABORT_REASON_SUSPENDED,
-	SLSI_FORWARD_BEACON_ABORT_REASON_OFFSET = 0x8007,
-};
-#endif
 
 enum slsi_acs_hw_mode {
 	SLSI_ACS_MODE_IEEE80211B,
@@ -236,6 +164,23 @@ enum GSCAN_ATTRIBUTE {
 	GSCAN_ATTRIBUTE_SCAN_BUCKET_BIT,
 
 	/* remaining reserved for additional attributes */
+	GSCAN_ATTRIBUTE_SSID = 40,
+	GSCAN_ATTRIBUTE_BSSID,
+	GSCAN_ATTRIBUTE_CHANNEL,
+	GSCAN_ATTRIBUTE_RSSI,
+	GSCAN_ATTRIBUTE_TIMESTAMP,
+	GSCAN_ATTRIBUTE_RTT,
+	GSCAN_ATTRIBUTE_RTTSD,
+
+	/* remaining reserved for additional attributes */
+	GSCAN_ATTRIBUTE_HOTLIST_BSSIDS = 50,
+	GSCAN_ATTRIBUTE_RSSI_LOW,
+	GSCAN_ATTRIBUTE_RSSI_HIGH,
+	GSCAN_ATTRIBUTE_HOTLIST_ELEM,
+	GSCAN_ATTRIBUTE_HOTLIST_FLUSH,
+	GSCAN_ATTRIBUTE_CHANNEL_NUMBER,
+
+	/* remaining reserved for additional attributes */
 	GSCAN_ATTRIBUTE_RSSI_SAMPLE_SIZE = 60,
 	GSCAN_ATTRIBUTE_LOST_AP_SAMPLE_SIZE,
 	GSCAN_ATTRIBUTE_MIN_BREACHING,
@@ -247,13 +192,12 @@ enum GSCAN_ATTRIBUTE {
 
 	GSCAN_ATTRIBUTE_NUM_BSSID,
 	GSCAN_ATTRIBUTE_BLACKLIST_BSSID,
-	GSCAN_ATTRIBUTE_BLACKLIST_FROM_SUPPLICANT,
 
 	GSCAN_ATTRIBUTE_MAX
 };
 
 enum epno_ssid_attribute {
-	SLSI_ATTRIBUTE_EPNO_MINIMUM_5G_RSSI = SLSI_ATTRIBUTE_START_VAL,
+	SLSI_ATTRIBUTE_EPNO_MINIMUM_5G_RSSI,
 	SLSI_ATTRIBUTE_EPNO_MINIMUM_2G_RSSI,
 	SLSI_ATTRIBUTE_EPNO_INITIAL_SCORE_MAX,
 	SLSI_ATTRIBUTE_EPNO_CUR_CONN_BONUS,
@@ -270,7 +214,7 @@ enum epno_ssid_attribute {
 };
 
 enum epno_hs_attribute {
-	SLSI_ATTRIBUTE_EPNO_HS_PARAM_LIST = SLSI_ATTRIBUTE_START_VAL,
+	SLSI_ATTRIBUTE_EPNO_HS_PARAM_LIST,
 	SLSI_ATTRIBUTE_EPNO_HS_NUM,
 	SLSI_ATTRIBUTE_EPNO_HS_ID,
 	SLSI_ATTRIBUTE_EPNO_HS_REALM,
@@ -308,20 +252,18 @@ enum wifi_scan_event {
 };
 
 enum wifi_mkeep_alive_attribute {
-	MKEEP_ALIVE_ATTRIBUTE_ID = SLSI_ATTRIBUTE_START_VAL,
+	MKEEP_ALIVE_ATTRIBUTE_ID,
 	MKEEP_ALIVE_ATTRIBUTE_IP_PKT,
 	MKEEP_ALIVE_ATTRIBUTE_IP_PKT_LEN,
 	MKEEP_ALIVE_ATTRIBUTE_SRC_MAC_ADDR,
 	MKEEP_ALIVE_ATTRIBUTE_DST_MAC_ADDR,
-	MKEEP_ALIVE_ATTRIBUTE_PERIOD_MSEC,
-	MKEEP_ALIVE_ATTRIBUTE_MAX
+	MKEEP_ALIVE_ATTRIBUTE_PERIOD_MSEC
 };
 
 enum wifi_rssi_monitor_attr {
-	SLSI_RSSI_MONITOR_ATTRIBUTE_MAX_RSSI = SLSI_ATTRIBUTE_START_VAL,
+	SLSI_RSSI_MONITOR_ATTRIBUTE_MAX_RSSI,
 	SLSI_RSSI_MONITOR_ATTRIBUTE_MIN_RSSI,
-	SLSI_RSSI_MONITOR_ATTRIBUTE_START,
-	SLSI_RSSI_MONITOR_ATTRIBUTE_MAX
+	SLSI_RSSI_MONITOR_ATTRIBUTE_START
 };
 
 enum lls_attribute {
@@ -338,13 +280,11 @@ enum slsi_hal_vendor_subcmds {
 	SLSI_NL80211_VENDOR_SUBCMD_ADD_GSCAN,
 	SLSI_NL80211_VENDOR_SUBCMD_DEL_GSCAN,
 	SLSI_NL80211_VENDOR_SUBCMD_GET_SCAN_RESULTS,
-	/*****Deprecated due to fapi updates.Do not remove.************/
 	SLSI_NL80211_VENDOR_SUBCMD_SET_BSSID_HOTLIST,
 	SLSI_NL80211_VENDOR_SUBCMD_RESET_BSSID_HOTLIST,
 	SLSI_NL80211_VENDOR_SUBCMD_GET_HOTLIST_RESULTS,
 	SLSI_NL80211_VENDOR_SUBCMD_SET_SIGNIFICANT_CHANGE,
 	SLSI_NL80211_VENDOR_SUBCMD_RESET_SIGNIFICANT_CHANGE,
-	/********************************************************/
 	SLSI_NL80211_VENDOR_SUBCMD_SET_GSCAN_OUI,
 	SLSI_NL80211_VENDOR_SUBCMD_SET_NODFS,
 	SLSI_NL80211_VENDOR_SUBCMD_START_KEEP_ALIVE_OFFLOAD,
@@ -363,12 +303,6 @@ enum slsi_hal_vendor_subcmds {
 	SLSI_NL80211_VENDOR_SUBCMD_GET_ROAMING_CAPABILITIES,
 	SLSI_NL80211_VENDOR_SUBCMD_SET_ROAMING_STATE,
 	SLSI_NL80211_VENDOR_SUBCMD_SET_LATENCY_MODE,
-	SLSI_NL80211_VENDOR_SUBCMD_SET_DTIM_CONFIG,
-	SLSI_NL80211_VENDOR_SUBCMD_SELECT_TX_POWER_SCENARIO,
-	SLSI_NL80211_VENDOR_SUBCMD_RESET_TX_POWER_SCENARIO,
-	SLSI_NL80211_VENDOR_SUBCMD_RTT_GET_CAPABILITIES = SLSI_NL80211_RTT_SUBCMD_RANGE_START,
-	SLSI_NL80211_VENDOR_SUBCMD_RTT_RANGE_START,
-	SLSI_NL80211_VENDOR_SUBCMD_RTT_RANGE_CANCEL,
 	SLSI_NL80211_VENDOR_SUBCMD_START_LOGGING = SLSI_NL80211_LOGGING_SUBCMD_RANGE_START,
 	SLSI_NL80211_VENDOR_SUBCMD_TRIGGER_FW_MEM_DUMP,
 	SLSI_NL80211_VENDOR_SUBCMD_GET_FW_MEM_DUMP,
@@ -392,39 +326,29 @@ enum slsi_hal_vendor_subcmds {
 	SLSI_NL80211_VENDOR_SUBCMD_NAN_TXFOLLOWUP,
 	SLSI_NL80211_VENDOR_SUBCMD_NAN_CONFIG,
 	SLSI_NL80211_VENDOR_SUBCMD_NAN_CAPABILITIES,
-	SLSI_NL80211_VENDOR_SUBCMD_NAN_DATA_INTERFACE_CREATE,
-	SLSI_NL80211_VENDOR_SUBCMD_NAN_DATA_INTERFACE_DELETE,
-	SLSI_NL80211_VENDOR_SUBCMD_NAN_DATA_REQUEST_INITIATOR,
-	SLSI_NL80211_VENDOR_SUBCMD_NAN_DATA_INDICATION_RESPONSE,
-	SLSI_NL80211_VENDOR_SUBCMD_NAN_DATA_END,
-	SLSI_NL80211_VENDOR_SUBCMD_APF_SET_FILTER = SLSI_NL80211_APF_SUBCMD_RANGE_START,
-	SLSI_NL80211_VENDOR_SUBCMD_APF_GET_CAPABILITIES,
-	SLSI_NL80211_VENDOR_SUBCMD_APF_READ_FILTER
+	SLSI_NL80211_VENDOR_SUBCMD_RTT_GET_CAPABILITIES = SLSI_NL80211_RTT_SUBCMD_RANGE_START,
+	SLSI_NL80211_VENDOR_SUBCMD_RTT_RANGE_START,
+	SLSI_NL80211_VENDOR_SUBCMD_RTT_RANGE_CANCEL
 };
 
 enum slsi_supp_vendor_subcmds {
 	SLSI_NL80211_VENDOR_SUBCMD_UNSPEC = 0,
 	SLSI_NL80211_VENDOR_SUBCMD_KEY_MGMT_SET_KEY,
 	SLSI_NL80211_VENDOR_SUBCMD_ACS_INIT,
-	SLSI_NL80211_VENDOR_SUBCMD_DEFAULT_SCAN_IES
 };
 
 enum slsi_vendor_event_values {
-	/**********Deprecated now due to fapi updates.Do not remove*/
 	SLSI_NL80211_SIGNIFICANT_CHANGE_EVENT,
 	SLSI_NL80211_HOTLIST_AP_FOUND_EVENT,
-	/******************************************/
 	SLSI_NL80211_SCAN_RESULTS_AVAILABLE_EVENT,
 	SLSI_NL80211_FULL_SCAN_RESULT_EVENT,
 	SLSI_NL80211_SCAN_EVENT,
-	/**********Deprecated now due to fapi updates.Do not remove*/
 	SLSI_NL80211_HOTLIST_AP_LOST_EVENT,
-	/******************************************/
 	SLSI_NL80211_VENDOR_SUBCMD_KEY_MGMT_ROAM_AUTH,
 	SLSI_NL80211_VENDOR_HANGED_EVENT,
 	SLSI_NL80211_EPNO_EVENT,
 	SLSI_NL80211_HOTSPOT_MATCH,
-	SLSI_NL80211_RSSI_REPORT_EVENT = 10,
+	SLSI_NL80211_RSSI_REPORT_EVENT,
 	SLSI_NL80211_LOGGER_RING_EVENT,
 	SLSI_NL80211_LOGGER_FW_DUMP_EVENT,
 	SLSI_NL80211_NAN_RESPONSE_EVENT,
@@ -434,18 +358,10 @@ enum slsi_vendor_event_values {
 	SLSI_NL80211_NAN_SUBSCRIBE_TERMINATED_EVENT,
 	SLSI_NL80211_NAN_FOLLOWUP_EVENT,
 	SLSI_NL80211_NAN_DISCOVERY_ENGINE_EVENT,
-	SLSI_NL80211_NAN_DISABLED_EVENT = 20,
+	SLSI_NL80211_NAN_DISABLED_EVENT,
 	SLSI_NL80211_RTT_RESULT_EVENT,
 	SLSI_NL80211_RTT_COMPLETE_EVENT,
-	SLSI_NL80211_VENDOR_ACS_EVENT,
-	SLSI_NL80211_VENDOR_FORWARD_BEACON,
-	SLSI_NL80211_VENDOR_FORWARD_BEACON_ABORT,
-	SLSI_NL80211_NAN_TRANSMIT_FOLLOWUP_STATUS,
-	SLSI_NAN_EVENT_NDP_REQ,
-	SLSI_NAN_EVENT_NDP_CFM,
-	SLSI_NAN_EVENT_NDP_END,
-	SLSI_NL80211_VENDOR_RCL_CHANNEL_LIST_EVENT = 30,
-	SLSI_NL80211_VENDOR_POWER_MEASUREMENT_EVENT
+	SLSI_NL80211_VENDOR_ACS_EVENT
 };
 
 enum slsi_lls_interface_mode {
@@ -507,7 +423,7 @@ enum slsi_lls_peer_type {
 
 /* slsi_enhanced_logging_attributes */
 enum slsi_enhanced_logging_attributes {
-	SLSI_ENHANCED_LOGGING_ATTRIBUTE_DRIVER_VERSION = SLSI_ATTRIBUTE_START_VAL,
+	SLSI_ENHANCED_LOGGING_ATTRIBUTE_DRIVER_VERSION,
 	SLSI_ENHANCED_LOGGING_ATTRIBUTE_FW_VERSION,
 	SLSI_ENHANCED_LOGGING_ATTRIBUTE_RING_ID,
 	SLSI_ENHANCED_LOGGING_ATTRIBUTE_RING_NAME,
@@ -524,7 +440,6 @@ enum slsi_enhanced_logging_attributes {
 	SLSI_ENHANCED_LOGGING_ATTRIBUTE_DRIVER_DUMP_DATA,
 	SLSI_ENHANCED_LOGGING_ATTRIBUTE_PKT_FATE_NUM,
 	SLSI_ENHANCED_LOGGING_ATTRIBUTE_PKT_FATE_DATA,
-	SLSI_ENHANCED_LOGGING_ATTRIBUTE_MAX,
 	SLSI_ENHANCED_LOGGING_ATTRIBUTE_WAKE_STATS_INVALID = 0,
 	SLSI_ENHANCED_LOGGING_ATTRIBUTE_WAKE_STATS_TOTAL_CMD_EVENT_WAKE,
 	SLSI_ENHANCED_LOGGING_ATTRIBUTE_WAKE_STATS_CMD_EVENT_WAKE_CNT_PTR,
@@ -544,7 +459,6 @@ enum slsi_enhanced_logging_attributes {
 	SLSI_ENHANCED_LOGGING_ATTRIBUTE_WAKE_STATS_ICMP4_RX_MULTICAST_CNT,
 	SLSI_ENHANCED_LOGGING_ATTRIBUTE_WAKE_STATS_ICMP6_RX_MULTICAST_CNT,
 	SLSI_ENHANCED_LOGGING_ATTRIBUTE_WAKE_STATS_OTHER_RX_MULTICAST_CNT,
-	SLSI_ENHANCED_LOGGING_ATTRIBUTE_WAKE_STATS_MAX,
 };
 
 enum slsi_rtt_event_attributes {
@@ -615,12 +529,15 @@ enum slsi_wifi_rtt_type {
 };
 
 enum slsi_rtt_attribute {
-	SLSI_RTT_ATTRIBUTE_TARGET_CNT = SLSI_ATTRIBUTE_START_VAL,
+	SLSI_RTT_ATTRIBUTE_TARGET_CNT = 0,
 	SLSI_RTT_ATTRIBUTE_TARGET_INFO,
 	SLSI_RTT_ATTRIBUTE_TARGET_MAC,
 	SLSI_RTT_ATTRIBUTE_TARGET_TYPE,
 	SLSI_RTT_ATTRIBUTE_TARGET_PEER,
+	SLSI_RTT_ATTRIBUTE_TARGET_CHAN_WIDTH,
 	SLSI_RTT_ATTRIBUTE_TARGET_CHAN_FREQ,
+	SLSI_RTT_ATTRIBUTE_TARGET_CHAN_FREQ0,
+	SLSI_RTT_ATTRIBUTE_TARGET_CHAN_FREQ1,
 	SLSI_RTT_ATTRIBUTE_TARGET_PERIOD,
 	SLSI_RTT_ATTRIBUTE_TARGET_NUM_BURST,
 	SLSI_RTT_ATTRIBUTE_TARGET_NUM_FTM_BURST,
@@ -635,8 +552,7 @@ enum slsi_rtt_attribute {
 	SLSI_RTT_ATTRIBUTE_RESULTS_PER_TARGET,
 	SLSI_RTT_ATTRIBUTE_RESULT_CNT,
 	SLSI_RTT_ATTRIBUTE_RESULT,
-	SLSI_RTT_ATTRIBUTE_TARGET_ID,
-	SLSI_RTT_ATTRIBUTE_MAX
+	SLSI_RTT_ATTRIBUTE_TARGET_ID
 };
 
 /* Ranging status */
@@ -657,11 +573,6 @@ enum slsi_wifi_rtt_status {
 	SLSI_RTT_STATUS_INVALID_REQ,    /* bad request args */
 	SLSI_RTT_STATUS_NO_WIFI,    /* WiFi not enabled */
 	SLSI_RTT_STATUS_FAIL_FTM_PARAM_OVERRIDE /* Responder overrides param info, cannot range with new params */
-};
-
-enum wifi_dtim_config_attr {
-	SLSI_VENDOR_ATTR_DTIM_MULTIPLIER = 1,
-	SLSI_VENDOR_ATTR_DTIM_MAX
 };
 
 /* Format of information elements found in the beacon */
@@ -727,6 +638,18 @@ struct slsi_nl_scan_result_param {
 	u8  ie_data[1];                       /* beacon IE */
 };
 
+struct slsi_nl_ap_threshold_param {
+	u8  bssid[6];          /* AP BSSID */
+	s16 low;               /* low threshold */
+	s16 high;              /* high threshold */
+};
+
+struct slsi_nl_hotlist_param {
+	u8                                lost_ap_sample_size;
+	u8                                num_bssid;                          /* number of hotlist APs */
+	struct slsi_nl_ap_threshold_param ap[SLSI_GSCAN_MAX_HOTLIST_APS];  /* hotlist APs */
+};
+
 struct slsi_bucket {
 	bool              used;                /* to identify if this entry is free */
 	bool              for_change_tracking; /* Indicates if this scan_id is used for change_tracking */
@@ -752,11 +675,25 @@ struct slsi_gscan_param {
 	struct slsi_bucket          *bucket;
 };
 
+struct slsi_nl_significant_change_params {
+	int                               rssi_sample_size;    /* number of samples for averaging RSSI */
+	int                               lost_ap_sample_size; /* number of samples to confirm AP loss */
+	int                               min_breaching;       /* number of APs breaching threshold */
+	int                               num_bssid;              /* max 64 */
+	struct slsi_nl_ap_threshold_param ap[SLSI_GSCAN_MAX_SIGNIFICANT_CHANGE_APS];
+};
+
 struct slsi_gscan_result {
 	struct slsi_gscan_result         *hnext;
 	int                              scan_cycle;
 	int                              scan_res_len;
 	int                              anqp_length;
+	struct slsi_nl_scan_result_param nl_scan_res;
+};
+
+struct slsi_hotlist_result {
+	struct list_head                 list;
+	int                              scan_res_len;
 	struct slsi_nl_scan_result_param nl_scan_res;
 };
 
@@ -856,18 +793,11 @@ struct slsi_lls_interface_link_layer_info {
 	u8 country_str[3];                 /* country string for this association*/
 };
 
-struct slsi_lls_bssload_info {
-	u16 sta_count;    // station count
-	u16 chan_util;    // channel utilization
-	u8 PAD[4];
-};
-
 /* per peer statistics */
 struct slsi_lls_peer_info {
 	enum slsi_lls_peer_type type;         /* peer type (AP, TDLS, GO etc.)*/
 	u8 peer_mac_address[6];           /* mac address*/
 	u32 capabilities;                 /* peer WIFI_CAPABILITY_XXX*/
-	struct slsi_lls_bssload_info bssload; /* STA count and CU (Not used) */
 	u32 num_rate;                     /* number of rates*/
 	struct slsi_lls_rate_stat rate_stats[]; /* per rate statistics, number of entries  = num_rate*/
 };
@@ -984,20 +914,11 @@ struct slsi_rtt_capabilities {
 				      */
 };
 
-/*Data Structure to store rtt_id and list of mac_addresses which is being processed.*/
-struct slsi_rtt_id_params {
-	u8  fapi_req_id;
-	u32 hal_request_id;
-	u8 peer_type;
-	u32 peer_count;
-	u8 peers[];
-};
-
 /* RTT configuration */
 struct slsi_rtt_config {
+	u8 source_addr[ETH_ALEN];
 	u8 peer_addr[ETH_ALEN];                 /* peer device mac address */
-	u8 rtt_peer;                  /* optional - peer device hint (STA, P2P, AP) */
-	u8 rtt_type;            /* 1-sided or 2-sided RTT */
+	u16 type;            /* 1-sided or 2-sided RTT */
 	u16 channel_freq;     /* Required for STA-AP mode, optional for P2P, NBD etc. */
 	u16 channel_info;
 	u8 burst_period;         /* Time interval between bursts (units: 100 ms). */
@@ -1042,10 +963,7 @@ struct slsi_rtt_config {
 	u16 LCR_request;              /* 1: request LCR, 0: do not request LCR */
 };
 
-#define MAX_24G_CHANNELS 14  /*Max number of 2.4G channels*/
-#define MAX_5G_CHANNELS 25  /*Max number of 5G channels*/
-#define MAX_CHAN_VALUE_ACS (MAX_24G_CHANNELS + MAX_5G_CHANNELS)
-#define MAX_AP_THRESHOLD 10  /*Max AP threshold in ACS*/
+#define MAX_CHAN_VALUE_ACS 25  /*Max number of supported channel is 25*/
 
 struct slsi_acs_chan_info {
 	u16 chan;
@@ -1077,21 +995,27 @@ void slsi_nl80211_vendor_init(struct slsi_dev *sdev);
 void slsi_nl80211_vendor_deinit(struct slsi_dev *sdev);
 u8 slsi_gscan_get_scan_policy(enum wifi_band band);
 void slsi_gscan_handle_scan_result(struct slsi_dev *sdev, struct net_device *dev, struct sk_buff *skb, u16 scan_id, bool scan_done);
+int slsi_mlme_set_bssid_hotlist_req(struct slsi_dev *sdev, struct net_device *dev, struct slsi_nl_hotlist_param *nl_hotlist_param);
+void slsi_hotlist_ap_lost_indication(struct slsi_dev *sdev, struct net_device *dev, struct sk_buff *skb);
 void slsi_gscan_hash_remove(struct slsi_dev *sdev, u8 *mac);
 void slsi_rx_significant_change_ind(struct slsi_dev *sdev, struct net_device *dev, struct sk_buff *skb);
 int slsi_gscan_alloc_buckets(struct slsi_dev *sdev, struct slsi_gscan *gscan, int num_buckets);
 int slsi_vendor_event(struct slsi_dev *sdev, int event_id, const void *data, int len);
 int slsi_mib_get_gscan_cap(struct slsi_dev *sdev, struct slsi_nl_gscan_capabilities *cap);
 void slsi_rx_rssi_report_ind(struct slsi_dev *sdev, struct net_device *dev, struct sk_buff *skb);
-int slsi_mib_get_apf_cap(struct slsi_dev *sdev, struct net_device *dev);
 int slsi_mib_get_rtt_cap(struct slsi_dev *sdev, struct net_device *dev, struct slsi_rtt_capabilities *cap);
+int slsi_mlme_add_range_req(struct slsi_dev *sdev, u8 count, struct slsi_rtt_config *nl_rtt_params,
+			    u16 rtt_id, u16 vif_idx);
+int slsi_mlme_del_range_req(struct slsi_dev *sdev, struct net_device *dev, u16 count, u8 *addr, u16 rtt_id);
 void slsi_rx_range_ind(struct slsi_dev *sdev, struct net_device *dev, struct sk_buff *skb);
 void slsi_rx_range_done_ind(struct slsi_dev *sdev, struct net_device *dev, struct sk_buff *skb);
 int slsi_tx_rate_calc(struct sk_buff *nl_skb, u16 fw_rate, int res, bool tx_rate);
+void slsi_check_num_radios(struct slsi_dev *sdev);
 void slsi_rx_event_log_indication(struct slsi_dev *sdev, struct net_device *dev, struct sk_buff *skb);
 #ifdef CONFIG_SCSC_WLAN_DEBUG
 char *slsi_print_event_name(int event_id);
 #endif
+
 
 static inline bool slsi_is_gscan_id(u16 scan_id)
 {

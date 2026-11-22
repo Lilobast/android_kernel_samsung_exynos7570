@@ -1,8 +1,8 @@
-/******************************************************************************
+/****************************************************************************
  *
- *   Copyright (c) 2016-2017 Samsung Electronics Co., Ltd. All rights reserved.
+ *   Copyright (c) 2016 Samsung Electronics Co., Ltd. All rights reserved.
  *
- ******************************************************************************/
+ ****************************************************************************/
 
 #include <scsc/scsc_mx.h>
 #include "scsc_logring_main.h"
@@ -19,12 +19,6 @@ module_param(scsc_double_buffer_sz, int, S_IRUGO | S_IWUSR);
 SCSC_MODPARAM_DESC(scsc_double_buffer_sz,
 		   "Determines the size of the per-reader allocted double buffer.",
 		   "run-time", DEFAULT_TBUF_SZ);
-
-#define LOGRING_DEV_NAME	"scsc_logring"
-#define DRV_NAME		LOGRING_DEV_NAME
-
-/* Keep track of all the device numbers used. */
-#define LOGRING_MAX_DEV 5
 
 /**
  * BIG NOTE on DOUBLE BUFFERING.
@@ -61,29 +55,10 @@ SCSC_MODPARAM_DESC(scsc_double_buffer_sz,
  * overwrite our data. (since we'll never ever want to slow down and starve a
  * writer.)
  */
-#ifdef CONFIG_SCSC_LOGRING_DEBUGFS
 static struct dentry *scsc_debugfs_root;
 static atomic_t      scsc_debugfs_root_refcnt;
-#endif
 static char          *global_fmt_string = "%s";
 
-#if IS_ENABLED(CONFIG_SCSC_MXLOGGER)
-static struct scsc_logring_mx_cb *mx_cb_single;
-
-int scsc_logring_register_mx_cb(struct scsc_logring_mx_cb *mx_cb)
-{
-	mx_cb_single = mx_cb;
-	return 0;
-}
-EXPORT_SYMBOL(scsc_logring_register_mx_cb);
-
-int scsc_logring_unregister_mx_cb(struct scsc_logring_mx_cb *mx_cb)
-{
-	mx_cb_single = NULL;
-	return 0;
-}
-EXPORT_SYMBOL(scsc_logring_unregister_mx_cb);
-#endif
 /**
  * Generic open/close calls to use with every logring debugfs file.
  * Any file in debugfs has an underlying associated ring buffer:
@@ -103,7 +78,7 @@ static int debugfile_open(struct inode *ino, struct file *filp)
 	} else {
 		i = filp->private_data;
 	}
-	/* tbuf sz is now runtime-configurable so try a few fallback methods */
+	/* tbuf size is now runtime-configurable so we try a few fallback methods */
 	i->tbuf = kmalloc(scsc_double_buffer_sz, GFP_KERNEL);
 	/* Making sure we fallback to a safe size DEFAULT_TBUF_SZ */
 	if (!i->tbuf) {
@@ -153,12 +128,6 @@ static int debugfile_release(struct inode *ino, struct file *filp)
 	else
 		vfree(i->tbuf);
 	i->tbuf = NULL;
-
-	/* Were we using a snapshot ? Free it.*/
-	if (i->saved_live_rb) {
-		vfree(i->rb->buf);
-		kfree(i->rb);
-	}
 	/* Being paranoid... */
 	filp->private_data = NULL;
 	kfree(i);
@@ -248,11 +217,7 @@ static ssize_t samsg_read(struct file *filp, char __user *ubuf,
 	size_t		 off = 0;
 	size_t		 retrieved_bytes = 0;
 
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 4, 0))
-        if (!filp->private_data || !access_ok(VERIFY_WRITE, ubuf, count))
-#else
-	if (!filp->private_data || !access_ok(ubuf, count))
-#endif
+	if (!filp->private_data || !access_ok(VERIFY_WRITE, ubuf, count))
 		return -ENOMEM;
 	if (filp->f_flags & O_NONBLOCK)
 		return -EAGAIN;
@@ -341,26 +306,19 @@ loff_t debugfile_llseek(struct file *filp, loff_t off, int whence)
 static int samsg_open(struct inode *ino, struct file *filp)
 {
 	int ret;
-#ifndef CONFIG_SCSC_LOGRING_DEBUGFS
-	struct scsc_debugfs_info *di = (struct scsc_debugfs_info *)container_of(ino->i_cdev,
-		struct scsc_debugfs_info, cdev_samsg);
 
-	ino->i_private = di->rb;
-	filp->private_data = NULL;
-#endif
 	ret = debugfile_open(ino, filp);
-#if IS_ENABLED(CONFIG_SCSC_MXLOGGER)
-	if (!ret && mx_cb_single && mx_cb_single->scsc_logring_register_observer)
-		mx_cb_single->scsc_logring_register_observer(mx_cb_single, "LOGRING");
+#ifdef CONFIG_SCSC_MXLOGGER
+	if (!ret)
+		scsc_service_register_observer(NULL, "LOGRING");
 #endif
 	return ret;
 }
 
 static int samsg_release(struct inode *ino, struct file *filp)
 {
-#if IS_ENABLED(CONFIG_SCSC_MXLOGGER)
-	if (mx_cb_single && mx_cb_single->scsc_logring_unregister_observer)
-		mx_cb_single->scsc_logring_unregister_observer(mx_cb_single, "LOGRING");
+#ifdef CONFIG_SCSC_MXLOGGER
+	scsc_service_unregister_observer(NULL, "LOGRING");
 #endif
 
 	return debugfile_release(ino, filp);
@@ -374,92 +332,24 @@ const struct file_operations samsg_fops = {
 };
 
 /**
- * This is the samlog open and it is used by samlog read-process to grab
- * a per-reader dedicated static snapshot of the ring, in order to be able
- * then to fetch records from a static immutable image of the ring buffer,
- * without the need to stop the ring in the meantime.
- * This way samlog dumps exactly a snapshot at-a-point-in-time of the ring
- * limiting at the same time the contention with the writers: ring is
- * 'spinlocked' ONLY durng the snapshot phase.
- * Being the snapshot buffer big as the ring we use a vmalloc to limit
- * possibility of failures (especially on non-AOSP builds).
- * If such vmalloc allocation fails we then quietly keep on using the old
- * method that reads directly from the live buffer.
- */
-static int debugfile_open_snapshot(struct inode *ino, struct file *filp)
-{
-	int ret;
-
-#ifndef CONFIG_SCSC_LOGRING_DEBUGFS
-	struct scsc_debugfs_info *di = (struct scsc_debugfs_info *)container_of(ino->i_cdev,
-		struct scsc_debugfs_info, cdev_samlog);
-
-	ino->i_private = di->rb;
-	filp->private_data = NULL;
-#endif
-	ret = debugfile_open(ino, filp);
-	/* if regular debug_file_open has gone through, attempt snapshot */
-	if (!ret) {
-		/* filp && filp->private_data NON-NULL by debugfile_open */
-		void			*snap_buf;
-		size_t			snap_sz;
-		struct scsc_ibox	*i = filp->private_data;
-
-		/* This is read-only...no spinlocking needed */
-		snap_sz = i->rb->bsz + i->rb->ssz;
-		/* Allocate here to minimize lock time... */
-		snap_buf = vmalloc(snap_sz);
-		if (snap_buf) {
-			struct scsc_ring_buffer		*snap_rb;
-			char				snap_name[RNAME_SZ] = "snapshot";
-			unsigned long			flags;
-
-			snprintf(snap_name, RNAME_SZ, "%s_snap", i->rb->name);
-			/* lock while snapshot is taken */
-			raw_spin_lock_irqsave(&i->rb->lock, flags);
-			snap_rb = scsc_ring_get_snapshot(i->rb, snap_buf, snap_sz, snap_name);
-			raw_spin_unlock_irqrestore(&i->rb->lock, flags);
-			if (snap_rb) {
-				/* save real ring and swap into the snap_shot */
-				i->saved_live_rb = i->rb;
-				i->rb = snap_rb;
-			} else {
-				vfree(snap_buf);
-				snap_buf = NULL;
-			}
-		}
-
-		/* Warns when not possible to use a snapshot */
-		if (!snap_buf)
-			pr_warn("LogRing: no snapshot available, samlog dump from live ring.\n");
-	}
-
-	return ret;
-}
-
-/**
  * samlog_read - Reads from the ring buffer the required number of bytes
- * starting from the start of the ring. It is usually used to dump the
- * whole ring buffer taking a snapshot at-a-point-in-time.
+ * starting from the start of the ring. It is usually used to dump the whole
+ * ring buffer taking a snapshot.
  *
- * If it had been possible at opening time to take a static snapshot of
- * the ring, this routine will fetch records from such a snapshot without
- * the need to lock the ring; if instead no snapshot was taken it reverts
- * to the usual locked-access pattern.
- *
- * This function as a usual .read fops returns the number of bytes
- * effectively read, and this could:
+ * This function as a usual .read fops returns the number of bytes effectively
+ * read, and this could:
  *  - equal the required count bytes
  *  - be less than the required bytes if: less data WAS available
  *    (since we only GOT whole records at time from the ring)
  *    Returning less bytes usually triggers the userapp to reissue the syscall
  *    to complete the read up to the originaly required number of bytes.
  *  - be ZERO if NO more data available..this causes the reading userspace
- *    process to stop reading usually.
+ *  process to stop reading usually.
  */
 static ssize_t samlog_read(struct file *filp, char __user *ubuf,
 			   size_t count, loff_t *f_pos)
 {
+	unsigned long    flags;
 	struct scsc_ibox *i = NULL;
 	size_t		 off = 0, retrieved_bytes = 0;
 
@@ -467,25 +357,20 @@ static ssize_t samlog_read(struct file *filp, char __user *ubuf,
 		return -EFAULT;
 	i = filp->private_data;
 	if (!i->t_used) {
-		unsigned long    flags;
-
-		/* Lock ONLY if NOT using a snapshot */
-		if (!i->saved_live_rb)
-			raw_spin_lock_irqsave(&i->rb->lock, flags);
 		/* On first read from userspace f_pos will be ZERO and in this
 		 * case we'll want to trigger a read from the very beginning of
 		 * ring (tail) and set i->f_pos accordingly.
-		 * Internal RING API returns in i->f_pos the next record to
-		 * read: when reading process has wrapped over you'll get back
-		 * an f_pos ZERO as next read.
+		 * Internal RING API returns in i->f_pos the next record to read:
+		 * when reading process has wrapped over you'll get back an
+		 * f_pos ZERO as next read.
 		 */
+		raw_spin_lock_irqsave(&i->rb->lock, flags);
 		if (*f_pos == 0)
 			i->f_pos = i->rb->tail;
 		retrieved_bytes = read_next_records(i->rb,
 						    scsc_max_records_per_read,
 						    &i->f_pos, i->tbuf, i->tsz);
-		if (!i->saved_live_rb)
-			raw_spin_unlock_irqrestore(&i->rb->lock, flags);
+		raw_spin_unlock_irqrestore(&i->rb->lock, flags);
 		/* ANYWAY we could have got back more data from the ring (ONLY
 		 * multiple of whole records) than required by userspace.
 		 */
@@ -504,7 +389,7 @@ static ssize_t samlog_read(struct file *filp, char __user *ubuf,
 
 const struct file_operations samlog_fops = {
 	.owner = THIS_MODULE,
-	.open = debugfile_open_snapshot,
+	.open = debugfile_open,
 	.read = samlog_read,
 	.llseek = debugfile_llseek,
 	.release = debugfile_release,
@@ -512,31 +397,19 @@ const struct file_operations samlog_fops = {
 
 static int statfile_open(struct inode *ino, struct file *filp)
 {
-#ifdef CONFIG_SCSC_LOGRING_DEBUGFS
 	if (!filp->private_data)
 		filp->private_data = ino->i_private;
 	if (!filp->private_data)
 		return -EFAULT;
-#else
-	struct scsc_debugfs_info *di = (struct scsc_debugfs_info *)container_of(ino->i_cdev,
-		struct scsc_debugfs_info, cdev_stat);
-
-	ino->i_private = di->rb;
-	filp->private_data = ino->i_private;
-#endif
 	return 0;
 }
 
 static int statfile_release(struct inode *ino, struct file *filp)
 {
-#ifdef CONFIG_SCSC_LOGRING_DEBUGFS
 	if (!filp->private_data)
 		filp->private_data = ino->i_private;
 	if (!filp->private_data)
 		return -EFAULT;
-#else
-	filp->private_data = NULL;
-#endif
 	return 0;
 }
 
@@ -667,93 +540,6 @@ const struct file_operations samwrite_fops = {
 	.release = samwritefile_release,
 };
 
-#ifndef CONFIG_SCSC_LOGRING_DEBUGFS
-static int samlog_devfs_init(struct scsc_debugfs_info *di)
-{
-	int ret;
-
-	pr_info("%s init\n", __func__);
-	/* allocate device number */
-	ret = alloc_chrdev_region(&di->devt, 0, LOGRING_MAX_DEV, DRV_NAME);
-	if (ret) {
-		pr_err("%s. Failed to register character device\n", __func__);
-		return ret;
-	}
-
-	di->logring_class = class_create(THIS_MODULE, DRV_NAME);
-	if (IS_ERR(di->logring_class)) {
-		unregister_chrdev_region(di->devt, LOGRING_MAX_DEV);
-		pr_err("%s. Failed to create character class\n", __func__);
-		return PTR_ERR(di->logring_class);
-	}
-
-	pr_info("%s allocated device number major %i minor %i\n",
-		__func__, MAJOR(di->devt), MINOR(di->devt));
-
-	return 0;
-}
-
-static void samlog_remove_chrdev(struct scsc_debugfs_info *di)
-{
-	pr_info("%s\n", __func__);
-
-	/* Destroy device. */
-	device_destroy(di->logring_class, di->devt);
-
-	/* Unregister the device class.*/
-	class_unregister(di->logring_class);
-
-	/* Destroy created class. */
-	class_destroy(di->logring_class);
-
-	unregister_chrdev_region(di->devt, LOGRING_MAX_DEV);
-}
-
-static int samlog_create_char_dev(struct scsc_debugfs_info *di, struct cdev *cdev,
-				  const struct file_operations *fops, const char *name, int minor)
-{
-	dev_t devn;
-	char dev_name[20];
-	int ret;
-	struct device *device;
-
-	pr_info("%s\n", __func__);
-
-	devn = MKDEV(MAJOR(di->devt), MINOR(minor));
-
-	cdev_init(cdev, fops);
-	ret = cdev_add(cdev, devn, 1);
-	if (ret < 0) {
-		pr_err(	"couldn't create SAMSG char device\n");
-		return ret;
-	}
-
-	snprintf(dev_name, sizeof(dev_name), name);
-	/* create driver file */
-	device = device_create(di->logring_class, NULL, devn,
-				     NULL, dev_name);
-	if (IS_ERR(device)) {
-		pr_err(	"couldn't create samlog driver file for %s\n", name);
-		ret = PTR_ERR(device);
-		return ret;
-	}
-	pr_err("create dev %d\n", cdev->dev);
-	return 0;
-}
-
-static int samlog_remove_char_dev(struct scsc_debugfs_info *di, struct cdev *cdev)
-{
-	pr_info("%s\n", __func__);
-
-	/* Destroy device. */
-	pr_err("destroy dev %d\n", cdev->dev);
-	device_destroy(di->logring_class, cdev->dev);
-	/* remove char device*/
-	cdev_del(cdev);
-
-	return 0;
-}
-#endif
 /**
  * Initializes debugfs support build the proper debugfs file dentries:
  * - entries in debugfs are created under /sys/kernel/debugfs/scsc/@name/
@@ -770,7 +556,6 @@ void __init *samlog_debugfs_init(const char *root_name, void *rb)
 	di = kmalloc(sizeof(*di), GFP_KERNEL);
 	if (!di)
 		return NULL;
-#ifdef CONFIG_SCSC_LOGRING_DEBUGFS
 	if (!scsc_debugfs_root) {
 		/* I could have multiple rings debugfs entry all rooted at
 		 * the same /sys/kernel/debug/scsc/...so such entry could
@@ -807,25 +592,8 @@ void __init *samlog_debugfs_init(const char *root_name, void *rb)
 		goto no_samwrite;
 
 	pr_info("Samlog Debugfs Initialized\n");
-#else
-	di->rb = rb;
-
-	if (samlog_devfs_init(di))
-		goto no_chrdev;
-	if (samlog_create_char_dev(di, &di->cdev_samsg, &samsg_fops, SCSC_SAMSG_FNAME, 0))
-		goto no_samsg;
-	if (samlog_create_char_dev(di, &di->cdev_samlog, &samlog_fops, SCSC_SAMLOG_FNAME, 1))
-		goto no_samlog;
-	if (samlog_create_char_dev(di, &di->cdev_stat, &stat_fops, SCSC_STAT_FNAME, 2))
-		goto no_statfile;
-	if (samlog_create_char_dev(di, &di->cdev_samwrite, &samwrite_fops, SCSC_SAMWRITE_FNAME, 3))
-		goto no_samwrite;
-
-	pr_info("Samlog Devfs Initialized\n");
-#endif
 	return di;
 
-#ifdef CONFIG_SCSC_LOGRING_DEBUGFS
 no_samwrite:
 	debugfs_remove(di->statfile);
 no_statfile:
@@ -841,18 +609,6 @@ no_buf:
 		scsc_debugfs_root = NULL;
 	}
 no_root:
-#else
-no_samwrite:
-	samlog_remove_char_dev(di, &di->cdev_stat);
-no_statfile:
-	samlog_remove_char_dev(di, &di->cdev_samlog);
-no_samlog:
-	samlog_remove_char_dev(di, &di->cdev_samsg);
-no_samsg:
-	/* remove alloc_char dev*/
-	samlog_remove_chrdev(di);
-no_chrdev:
-#endif
 	kfree(di);
 	return NULL;
 }
@@ -865,21 +621,12 @@ void __exit samlog_debugfs_exit(void **priv)
 		return;
 	di = (struct scsc_debugfs_info **)priv;
 	if (di && *di) {
-#ifdef CONFIG_SCSC_LOGRING_DEBUGFS
 		debugfs_remove_recursive(scsc_debugfs_root);
 		atomic_dec(&scsc_debugfs_root_refcnt);
 		if (!atomic_read(&scsc_debugfs_root_refcnt)) {
 			debugfs_remove(scsc_debugfs_root);
 			scsc_debugfs_root = NULL;
 		}
-#else
-		samlog_remove_char_dev(*di, &(*di)->cdev_samwrite);
-		samlog_remove_char_dev(*di, &(*di)->cdev_stat);
-		samlog_remove_char_dev(*di, &(*di)->cdev_samlog);
-		samlog_remove_char_dev(*di, &(*di)->cdev_samsg);
-		/* remove alloc_char dev*/
-		samlog_remove_chrdev(*di);
-#endif
 		kfree(*di);
 		*di = NULL;
 	}

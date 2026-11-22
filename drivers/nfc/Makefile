@@ -3,7 +3,7 @@
 # Makefile for nfc devices
 #
 
-obj-$(CONFIG_SEC_NFC)		+= sec_nfc.o
+obj-$(CONFIG_SEC_NFC)		+= sec_nfc_j3.o
 obj-$(CONFIG_NFC_PN547)		+= pn547.o
 obj-$(CONFIG_NFC_PN547_ESE_SUPPORT)		+= p61.o
 obj-$(CONFIG_ESE_P3_LSI)	+= ese_p3.o

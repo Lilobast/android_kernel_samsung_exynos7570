@@ -94,6 +94,12 @@ static int exynos_drm_fbdev_update(struct drm_fb_helper *helper,
 
 	drm_fb_helper_fill_fix(fbi, fb->pitches[0], fb->format->depth);
 	drm_fb_helper_fill_var(fbi, helper, sizes->fb_width, sizes->fb_height);
+	/* fill_var only knows depth (XRGB offsets): describe the XBGR/ABGR layout */
+	if (fb->format->format == DRM_FORMAT_XBGR8888 ||
+	    fb->format->format == DRM_FORMAT_ABGR8888) {
+		fbi->var.red.offset = 0;
+		fbi->var.blue.offset = 16;
+	}
 
 	nr_pages = exynos_gem->size >> PAGE_SHIFT;
 
@@ -133,6 +139,11 @@ static int exynos_drm_fbdev_create(struct drm_fb_helper *helper,
 	mode_cmd.pitches[0] = sizes->surface_width * (sizes->surface_bpp >> 3);
 	mode_cmd.pixel_format = drm_mode_legacy_fb_format(sizes->surface_bpp,
 							  sizes->surface_depth);
+	/* J3: RGBA byte order for Android (gralloc0 fb = HAL_PIXEL_FORMAT_RGBA_8888, Mali blob) */
+	if (mode_cmd.pixel_format == DRM_FORMAT_XRGB8888)
+		mode_cmd.pixel_format = DRM_FORMAT_XBGR8888;
+	else if (mode_cmd.pixel_format == DRM_FORMAT_ARGB8888)
+		mode_cmd.pixel_format = DRM_FORMAT_ABGR8888;
 
 	size = mode_cmd.pitches[0] * mode_cmd.height;
 

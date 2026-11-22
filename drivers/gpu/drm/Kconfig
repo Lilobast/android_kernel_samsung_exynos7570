@@ -185,7 +185,15 @@ config DRM_SCHED
 	tristate
 	depends on DRM
 
+config DRM_GEM_SHMEM_HELPER
+	bool
+	depends on DRM
+	help
+	  Choose this if you need the GEM shmem helper functions
+
 source "drivers/gpu/drm/i2c/Kconfig"
+
+source "drivers/gpu/drm/panfrost/Kconfig"
 
 source "drivers/gpu/drm/arm/Kconfig"
 

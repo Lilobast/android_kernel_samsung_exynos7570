@@ -4,49 +4,34 @@
  *
  ****************************************************************************/
 #include <linux/mutex.h>
-#include <linux/version.h>
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
-#include <scsc/scsc_wakelock.h>
-#else
 #include <linux/wakelock.h>
-#endif
 #include <linux/string.h>
-#include <linux/delay.h>
 
 #include "scsc_wlbtd.h"
 
-#define MAX_TIMEOUT		30000 /* in milisecounds */
+/* 
+ * The value for maximum timeout is set to 18 seconds as most of customer
+ * platform operate timeout of 20 seconds for watchdog timer. So please do
+ * not change this or atleast don't change it without proper discussion. 
+ */
+#define MAX_TIMEOUT		18000 /* in milisecounds */
 #define WRITE_FILE_TIMEOUT	1000 /* in milisecounds */
-#if defined(SCSC_SEP_VERSION) && SCSC_SEP_VERSION >= 12
-#define CHIPSET_LOGGING_TIMEOUT	1000 /* in milisecounds */
-#define MAX_SIZE_NETLINK_PAYLOAD (7 * 1024) /* 7KB size limit in a netlink message */
-#define FLAGS_MMAP BIT(2)
-#define FLAGS_START_FILE BIT(1)
-#define FLAGS_MORE_DATA BIT(0)
-#endif
 #define MAX_RSP_STRING_SIZE	128
 #define PROP_VALUE_MAX		92
 
-/* completion to indicate when EVENT_* is done */
+/* completion to indicate when moredump is done */
 static DECLARE_COMPLETION(event_done);
-static DECLARE_COMPLETION(fw_sable_done);
 static DECLARE_COMPLETION(fw_panic_done);
 static DECLARE_COMPLETION(write_file_done);
-#if defined(SCSC_SEP_VERSION) && SCSC_SEP_VERSION >= 12
-static DECLARE_COMPLETION(chipset_logging_done);
-static DEFINE_MUTEX(chipset_logging_lock);
-#endif
 static DEFINE_MUTEX(write_file_lock);
 
 static DEFINE_MUTEX(build_type_lock);
 static char *build_type;
-static DEFINE_MUTEX(sable_lock);
 
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
-static struct scsc_wake_lock wlbtd_wakelock;
-#else
 static struct wake_lock wlbtd_wakelock;
-#endif
+
+/* module parameter controlling recovery handling */
+extern int disable_recovery_handling;
 
 const char *response_code_to_str(enum scsc_wlbtd_response_codes response_code)
 {
@@ -128,7 +113,7 @@ static int msg_from_wlbtd_sable_cb(struct sk_buff *skb, struct genl_info *info)
 		goto error_complete;
 	}
 
-	SCSC_TAG_INFO(WLBTD, "%s\n", nla_data(info->attrs[1]));
+	SCSC_TAG_INFO(WLBTD, "%s\n", (char *)nla_data(info->attrs[1]));
 	status = nla_get_u16(info->attrs[2]);
 
 	if ((enum scsc_wlbtd_response_codes)status < SCSC_WLBTD_LAST_RESPONSE_CODE)
@@ -147,7 +132,6 @@ static int msg_from_wlbtd_sable_cb(struct sk_buff *skb, struct genl_info *info)
 	 *	a) OTHER_SBL_GENERATED
 	 *	   Once .sbl is written
 	 *    ---> complete event_done
-	 *    ---> complete fw_sable_done for extra waiter
 	 *	b) OTHER_TAR_GENERATED
 	 *	   2nd time when sable tar is done
 	 *	   IGNORE this response and Don't complete
@@ -157,7 +141,6 @@ static int msg_from_wlbtd_sable_cb(struct sk_buff *skb, struct genl_info *info)
 	 *    we ignore requests other than "fw_panic" in wlbtd and
 	 *    send a msg "ignoring" back to kernel.
 	 *    ---> complete event_done
-	 *    ---> complete fw_sable_done for extra waiter
 	 * 4) FW_PANIC_ERR_* and OTHER_ERR_*
 	 *    when something failed, file not found, mmap failed, etc.
 	 *    ---> complete the completion with waiter(s) based on if it was
@@ -172,10 +155,6 @@ static int msg_from_wlbtd_sable_cb(struct sk_buff *skb, struct genl_info *info)
 		if (!completion_done(&fw_panic_done)) {
 			SCSC_TAG_INFO(WLBTD, "completing fw_panic_done\n");
 			complete(&fw_panic_done);
-		}
-		if (!completion_done(&fw_sable_done)) {
-			SCSC_TAG_INFO(WLBTD, "completing fw_sable_done\n");
-			complete(&fw_sable_done);
 		}
 		if (!completion_done(&event_done)) {
 			SCSC_TAG_INFO(WLBTD, "completing event_done\n");
@@ -203,10 +182,6 @@ static int msg_from_wlbtd_sable_cb(struct sk_buff *skb, struct genl_info *info)
 	case SCSC_WLBTD_OTHER_ERR_MMAP:
 	case SCSC_WLBTD_OTHER_ERR_SABLE_FILE:
 	case SCSC_WLBTD_OTHER_IGNORE_TRIGGER:
-		if (!completion_done(&fw_sable_done)) {
-			SCSC_TAG_INFO(WLBTD, "completing fw_sable_done\n");
-			complete(&fw_sable_done);
-		}
 		if (!completion_done(&event_done)) {
 			SCSC_TAG_INFO(WLBTD, "completing event_done\n");
 			complete(&event_done);
@@ -306,27 +281,6 @@ error_complete:
 	return ret_code;
 }
 
-#if defined(SCSC_SEP_VERSION) && SCSC_SEP_VERSION >= 12
-static int msg_from_wlbtd_chipset_logging_cb(struct sk_buff *skb, struct genl_info *info)
-{
-	int ret_code = 0;
-
-	if (!info || !info->attrs[ATTR_STR] ||
-			(nla_len(info->attrs[ATTR_STR]) > MAX_RSP_STRING_SIZE)) {
-		SCSC_TAG_ERR(WLBTD, "error in fetching info\n");
-		ret_code = -EINVAL;
-		goto error_complete;
-	}
-
-	SCSC_TAG_INFO(WLBTD, "%s\n", (char *)nla_data(info->attrs[ATTR_STR]));
-
-error_complete:
-	complete(&chipset_logging_done);
-	return ret_code;
-}
-#endif
-
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 4, 0))
 /**
  * Here you can define some constraints for the attributes so Linux will
  * validate them for you.
@@ -349,72 +303,50 @@ static struct nla_policy policy_write_file[] = {
 	[ATTR_PATH] = { .type = NLA_STRING, },
 	[ATTR_CONTENT] = { .type = NLA_STRING, },
 };
-#endif
-
 
 /**
  * Actual message type definition.
  */
-const struct genl_ops scsc_ops[] = {
+struct genl_ops scsc_ops[] = {
 	{
 		.cmd = EVENT_SCSC,
 		.flags = 0,
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 4, 0))
 		.policy = policies,
-#endif
 		.doit = msg_from_wlbtd_cb,
 		.dumpit = NULL,
 	},
 	{
 		.cmd = EVENT_SYSTEM_PROPERTY,
 		.flags = 0,
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 4, 0))
 		.policy = policies_build_type,
-#endif
 		.doit = msg_from_wlbtd_build_type_cb,
 		.dumpit = NULL,
 	},
 	{
 		.cmd = EVENT_SABLE,
 		.flags = 0,
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 4, 0))
 		.policy = policy_sable,
-#endif
 		.doit = msg_from_wlbtd_sable_cb,
 		.dumpit = NULL,
 	},
 	{
 		.cmd = EVENT_WRITE_FILE,
 		.flags = 0,
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 4, 0))
 		.policy = policy_write_file,
-#endif
 		.doit = msg_from_wlbtd_write_file_cb,
 		.dumpit = NULL,
 	},
-#if defined(SCSC_SEP_VERSION) && SCSC_SEP_VERSION >= 12
-		{
-			.cmd = EVENT_CHIPSET_LOGGING,
-			.flags = 0,
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 4, 0))
-			.policy = policy_write_file,
-#endif
-			.doit = msg_from_wlbtd_chipset_logging_cb,
-			.dumpit = NULL,
-		},
-#endif
 };
 
 /* The netlink family */
 static struct genl_family scsc_nlfamily = {
-	.id = 0, /* Don't bother with a hardcoded ID */
 	.name = "scsc_mdp_family",     /* Have users key off the name instead */
 	.hdrsize = 0,           /* No private header */
 	.version = 1,
 	.maxattr = __ATTR_MAX,
 	.module = THIS_MODULE,
-	.ops    = scsc_ops,
-	.n_ops  = ARRAY_SIZE(scsc_ops),
+	.ops = scsc_ops,
+	.n_ops = ARRAY_SIZE(scsc_ops),
 	.mcgrps = scsc_mcgrp,
 	.n_mcgrps = ARRAY_SIZE(scsc_mcgrp),
 };
@@ -494,6 +426,7 @@ error:
 
 int wlbtd_write_file(const char *file_path, const char *file_content)
 {
+#ifdef CONFIG_SCSC_WRITE_INFO_FILE_WLBTD
 	struct sk_buff *skb;
 	void *msg;
 	int rc = 0;
@@ -568,7 +501,7 @@ int wlbtd_write_file(const char *file_path, const char *file_content)
 	else {
 		completion_jiffies = jiffies_to_msecs(max_timeout_jiffies - completion_jiffies);
 
-		SCSC_TAG_INFO(WLBTD, "written %s in %dms\n", file_path,
+		SCSC_TAG_INFO(WLBTD, "written %s in %lu ms\n", file_path,
 			completion_jiffies ? completion_jiffies : 1);
 	}
 
@@ -588,181 +521,12 @@ error:
 	wake_unlock(&wlbtd_wakelock);
 	mutex_unlock(&write_file_lock);
 	return -1;
+#else /* CONFIG_SCSC_WRITE_INFO_FILE_WLBTD */
+	SCSC_TAG_DEBUG(WLBTD, "not writing %s\n", file_path);
+	return 0; /* stub */
+#endif
 }
 EXPORT_SYMBOL(wlbtd_write_file);
-
-#if defined(SCSC_SEP_VERSION) && SCSC_SEP_VERSION >= 12
-int chipset_logging_send_msg_to_netlink(const char *file_content, int length, u8 flags)
-{
-	struct sk_buff *skb;
-	void *msg;
-	int rc = 0;
-
-	skb = nlmsg_new(NLMSG_GOODSIZE, GFP_KERNEL);
-	if (!skb) {
-		SCSC_TAG_ERR(WLBTD, "Failed to construct message\n");
-		return -1;
-	}
-
-	SCSC_TAG_DEBUG(WLBTD, "create message\n");
-	msg = genlmsg_put(skb,
-			0,		// PID is whatever
-			0,		// Sequence number (don't care)
-			&scsc_nlfamily,	// Pointer to family struct
-			0,		// Flags
-			EVENT_CHIPSET_LOGGING// Generic netlink command
-			);
-	if (!msg) {
-		SCSC_TAG_ERR(WLBTD, "Failed to create message\n");
-		goto error;
-	}
-
-	SCSC_TAG_DEBUG(WLBTD, "add values to msg\n");
-
-	rc = nla_put_u8(skb, ATTR_INT8, flags);
-	if (rc) {
-		SCSC_TAG_ERR(WLBTD, "nla_put_u8 failed. rc = %d\n", rc);
-		genlmsg_cancel(skb, msg);
-		goto error;
-	}
-
-	rc = nla_put_u32(skb, ATTR_INT, length);
-	if (rc) {
-		SCSC_TAG_ERR(WLBTD, "nla_put_u32 failed. rc = %d\n", rc);
-		genlmsg_cancel(skb, msg);
-		goto error;
-	}
-
-	if (file_content) {
-	rc = nla_put(skb, ATTR_CONTENT, length, file_content);
-		if (rc) {
-			SCSC_TAG_ERR(WLBTD, "nla_put failed. rc = %d\n", rc);
-			genlmsg_cancel(skb, msg);
-			goto error;
-		}
-	}
-
-	genlmsg_end(skb, msg);
-
-	SCSC_TAG_DEBUG(WLBTD, "finalize & send msg\n");
-	/* genlmsg_multicast_allns() frees skb */
-	rc = genlmsg_multicast_allns(&scsc_nlfamily, skb, 0, 0, GFP_KERNEL);
-
-	if (rc) {
-		if (rc == -EINVAL) {
-			SCSC_TAG_ERR(WLBTD, "invalid multicast group, rc = %d\n", rc);
-			goto error;
-		} else {
-			if (rc == -ESRCH)
-				/* If no one registered to scsc_mcgrp (e.g. in case
-			 	* wlbtd is not running) genlmsg_multicast_allns
-			 	* returns -ESRCH. Ignore and return.
-			 	*/
-				SCSC_TAG_WARNING(WLBTD, "WLBTD not running ?\n");
-
-			SCSC_TAG_ERR(WLBTD, "Failed to send message. rc = %d\n", rc);
-			return -1;
-		}
-	}
-	SCSC_TAG_DEBUG(WLBTD, "Message sent successfully rc = %d\n", rc);
-	return 0;
-
-error:
-	/* free skb */
-	nlmsg_free(skb);
-	return -1;
-}
-
-int __wlbtd_chipset_logging_mmap(const char *file_content, size_t bytes)
-{
-	u8 flags = FLAGS_MMAP;
-	int ret;
-
-	ret = chipset_logging_send_msg_to_netlink(NULL, bytes, flags);
-	if (ret != 0)
-		return ret;
-	return 0;
-}
-
-int __wlbtd_chipset_logging_netlink(const char *file_content, size_t bytes)
-{
-	int ret = 0;
-	u8 flags = FLAGS_START_FILE;
-
-	while (bytes > MAX_SIZE_NETLINK_PAYLOAD) {
-		flags |= FLAGS_MORE_DATA;
-		ret = chipset_logging_send_msg_to_netlink(file_content, MAX_SIZE_NETLINK_PAYLOAD, flags);
-		if (ret != 0) {
-			goto done;
-		}
-		bytes = bytes - MAX_SIZE_NETLINK_PAYLOAD;
-		file_content = file_content + MAX_SIZE_NETLINK_PAYLOAD;
-		flags = FLAGS_MORE_DATA;
-		msleep(10);
-		SCSC_TAG_DEBUG(WLBTD, "Bytes remaining = %d\n", bytes);
-	}
-
-	if (bytes != 0) {
-		flags &= 0xFE;
-		ret = chipset_logging_send_msg_to_netlink(file_content, bytes, flags);
-		if (ret != 0) {
-			goto done;
-		}
-	}
-done:
-	return ret;
-
-}
-
-int wlbtd_chipset_logging(const char *file_content, size_t bytes, bool over_mmap)
-{
-	unsigned long completion_jiffies = 0;
-	unsigned long start_time = 0;
-	unsigned long max_timeout_jiffies = msecs_to_jiffies(CHIPSET_LOGGING_TIMEOUT);
-	int ret = 0;
-	unsigned long delay_in_ms = 0;
-
-	SCSC_TAG_DEBUG(WLBTD, "start wlbtd chipset logging, bytes = %d over %s\n",
-		       bytes, over_mmap ? "MMAP" : "NETLINK");
-
-	mutex_lock(&chipset_logging_lock);
-	wake_lock(&wlbtd_wakelock);
-
-	start_time = jiffies;
-
-	if (over_mmap == true)
-		ret = __wlbtd_chipset_logging_mmap(file_content, bytes);
-	else
-		ret = __wlbtd_chipset_logging_netlink(file_content, bytes);
-	if (ret)
-		goto done;
-
-	SCSC_TAG_INFO(WLBTD, "waiting for completion from wlbtd\n");
-
-	/* wait for wlbtd to finish */
-	completion_jiffies = wait_for_completion_timeout(&chipset_logging_done,
-						max_timeout_jiffies);
-
-	if (completion_jiffies == 0)
-		SCSC_TAG_ERR(WLBTD, "wait for completion timed out !\n");
-	else {
-		completion_jiffies = jiffies;
-		delay_in_ms = jiffies_to_msecs(completion_jiffies - start_time);
-		SCSC_TAG_INFO(WLBTD, "written in %dms\n", delay_in_ms);
-	}
-
-	/* reinit so completion can be re-used */
-	reinit_completion(&chipset_logging_done);
-
-	SCSC_TAG_DEBUG(WLBTD, "end wlbtd chipset logging\n");
-
-done:
-	wake_unlock(&wlbtd_wakelock);
-	mutex_unlock(&chipset_logging_lock);
-	return ret;
-}
-EXPORT_SYMBOL(wlbtd_chipset_logging);
-#endif
 
 int call_wlbtd_sable(u8 trigger_code, u16 reason_code)
 {
@@ -772,7 +536,6 @@ int call_wlbtd_sable(u8 trigger_code, u16 reason_code)
 	unsigned long completion_jiffies = 0;
 	unsigned long max_timeout_jiffies = msecs_to_jiffies(MAX_TIMEOUT);
 
-	mutex_lock(&sable_lock);
 	wake_lock(&wlbtd_wakelock);
 
 	SCSC_TAG_INFO(WLBTD, "start:trigger - %s\n",
@@ -841,6 +604,7 @@ int call_wlbtd_sable(u8 trigger_code, u16 reason_code)
 						max_timeout_jiffies);
 
 	if (completion_jiffies) {
+
 		completion_jiffies = max_timeout_jiffies - completion_jiffies;
 		SCSC_TAG_INFO(WLBTD, "sable generated in %dms\n",
 			(int)jiffies_to_msecs(completion_jiffies) ? : 1);
@@ -859,34 +623,16 @@ int call_wlbtd_sable(u8 trigger_code, u16 reason_code)
 
 done:
 	wake_unlock(&wlbtd_wakelock);
-	mutex_unlock(&sable_lock);
 	return rc;
 
 error:
 	/* free skb */
 	nlmsg_free(skb);
 	wake_unlock(&wlbtd_wakelock);
-	mutex_unlock(&sable_lock);
 
 	return -1;
 }
 EXPORT_SYMBOL(call_wlbtd_sable);
-
-void scsc_wlbtd_wait_for_sable_logging(void)
-{
-	unsigned long completion_jiffies = 0;
-	unsigned long max_timeout_jiffies = msecs_to_jiffies(MAX_TIMEOUT);
-	/* Just waits for the log collection not tarring */
-	completion_jiffies = wait_for_completion_timeout(&fw_sable_done,
-						max_timeout_jiffies);
-	if (!completion_jiffies)
-		SCSC_TAG_ERR(WLBTD, "wait for sable logging timed out !\n");
-
-	/* reinit so completion can be re-used */
-	reinit_completion(&fw_sable_done);
-}
-EXPORT_SYMBOL(scsc_wlbtd_wait_for_sable_logging);
-
 
 int call_wlbtd(const char *script_path)
 {
@@ -906,7 +652,7 @@ int call_wlbtd(const char *script_path)
 		goto error;
 	}
 
-	SCSC_TAG_INFO(WLBTD, "create message to run %s\n", script_path);
+	SCSC_TAG_INFO(WLBTD, "create message\n");
 	msg = genlmsg_put(skb,
 			0,		// PID is whatever
 			0,		// Sequence number (don't care)
@@ -989,18 +735,10 @@ int scsc_wlbtd_init(void)
 {
 	int r = 0;
 
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
-	wake_lock_init(NULL, &(wlbtd_wakelock.ws), "wlbtd_wl");
-#else
 	wake_lock_init(&wlbtd_wakelock, WAKE_LOCK_SUSPEND, "wlbtd_wl");
-#endif
 	init_completion(&event_done);
-	init_completion(&fw_sable_done);
 	init_completion(&fw_panic_done);
 	init_completion(&write_file_done);
-#if defined(SCSC_SEP_VERSION) && SCSC_SEP_VERSION >= 12
-	init_completion(&chipset_logging_done);
-#endif
 
 	/* register the family so that wlbtd can bind */
 	r = genl_register_family(&scsc_nlfamily);

@@ -1,10 +1,11 @@
 /*****************************************************************************
  *
- * Copyright (c) 2012 - 2017 Samsung Electronics Co., Ltd. All rights reserved
+ * Copyright (c) 2012 - 2016 Samsung Electronics Co., Ltd. All rights reserved
  *
  ****************************************************************************/
 
 #include "dev.h"
+#include "hydra.h"
 #include "unittest.h"
 #include "debug.h"
 #include "hip_bh.h"
@@ -51,9 +52,17 @@ int slsi_sm_wlan_service_start(struct slsi_dev *sdev)
 	return 0;
 }
 
-int slsi_sm_wlan_service_stop(struct slsi_dev *sdev)
+void slsi_sm_wlan_service_stop(struct slsi_dev *sdev)
 {
-	return 0;
+}
+
+void slsi_hydra_get_chip_info(struct hydra_service_info *chip_info)
+{
+	strcpy(chip_info->ver_str, "java - unittest");
+	chip_info->hw_ver = 0xFFFF;
+	chip_info->fw_rom_ver = 0xFFFFFFFF;
+	chip_info->fw_patch_ver = 0xFFFFFFFF;
+	chip_info->populated = true;
 }
 
 int slsi_sm_wlan_service_open(struct slsi_dev *sdev)
@@ -72,12 +81,4 @@ void mx140_file_release_conf(struct scsc_mx *mx, const struct firmware *conf)
 
 void slsi_sm_wlan_service_close(struct slsi_dev *sdev)
 {
-}
-int slsi_sm_recovery_service_stop(struct slsi_dev *sdev)
-{
-	return 0;
-}
-int slsi_sm_recovery_service_close(struct slsi_dev *sdev)
-{
-	return 0;
 }

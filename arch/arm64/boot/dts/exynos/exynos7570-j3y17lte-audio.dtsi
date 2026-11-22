@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Galaxy J3 2017 (SM-J330FN) audio: LPASS + I2S0/1 + EAX + AUDMIXER (s1403x) + COD9002X (on SPEEDY).
+ * Ported from the stock 3.18 exynos7570-rev01.dtsi / exynos7570-j3y17lte_common.dtsi.
+ */
+
+/ {
+	amba {
+		#address-cells = <2>;
+		#size-cells = <1>;
+		compatible = "simple-bus";
+		interrupt-parent = <&gic>;
+		ranges;
+
+		pdma0: pdma0@10490000 {
+			compatible = "arm,pl330", "arm,primecell";
+			reg = <0x0 0x10490000 0x1000>;
+			interrupts = <0 383 0>;
+			clocks = <&clock 50>;
+			clock-names = "apb_pclk";
+			#dma-cells = <1>;
+			#dma-channels = <8>;
+			#dma-requests = <32>;
+		};
+	};
+
+	lpass: lpass@148F0000 {
+		compatible = "samsung,exynos7570-lpass";
+		reg = <0x0 0x148F0000 0x1040>;
+		clocks = <&clock 740>,		/* aud_pll */
+			<&clock 711>,		/* dispaud_mi2s_aud */
+			<&clock 703>;		/* dispaud_decon */
+		clock-names = "fout_aud_pll", "dout_sclk_mi2s", "dispaud_decon";
+		samsung,syscon-phandle = <&pmu_system_controller>;
+		status = "okay";
+	};
+
+	eax: eax {
+		compatible = "samsung,exynos-amixer";
+		status = "okay";
+	};
+
+	s1403x: s1403x@14880000 {
+		compatible = "samsung,s1403x";
+		reg = <0x0 0x14880000 0x200>;
+		clocks = <&clock 742>,		/* d1_mixer */
+			<&clock 710>;		/* dispaud_mi2s_aud */
+		clock-names = "audmixer_dout", "audmixer_aclk";
+		pinctrl-names = "default", "idle";
+		pinctrl-0 = <&i2s_pmic_amp_bus &i2s_codec_clk>;
+		pinctrl-1 = <&i2s_pmic_amp_bus_idle>;
+		samsung,lpass-subip;
+		status = "okay";
+	};
+
+	i2s0: i2s@148A0000 {
+		compatible = "samsung,i2s-v5";
+		reg = <0x0 0x148A0000 0x100>;
+		dmas = <&pdma0 29 &pdma0 30>;
+		dma-names = "tx", "rx";
+		interrupts = <0 69 0>;
+		clocks = <&clock 711>, <&clock 741>, <&clock 741>;	/* dispaud_mi2s_aud, d1_i2s */
+		clock-names = "iis", "i2s_opclk0", "i2s_opclk1";
+		samsung,amixer = <4>;
+		samsung,supports-rstclr;
+		samsung,supports-secdai;
+		samsung,supports-esa-dma;
+		samsung,i2s-str;
+		samsung,lpass-subip;
+		status = "okay";
+		i2s-sec {
+			dmas = <&pdma0 28>;
+			dma-names = "tx-sec";
+			clocks = <&clock 711>, <&clock 741>, <&clock 741>;
+			clock-names = "iis", "i2s_opclk0", "i2s_opclk1";
+		};
+	};
+
+	i2s1: i2s@148B0000 {
+		compatible = "samsung,i2s-v5";
+		reg = <0x0 0x148B0000 0x100>;
+		dmas = <&pdma0 31>;
+		dma-names = "rx";
+		interrupts = <0 71 0>;
+		clocks = <&clock 712>, <&clock 741>, <&clock 741>;	/* dispaud_mi2s_amp, d1_i2s */
+		clock-names = "iis", "i2s_opclk0", "i2s_opclk1";
+		samsung,supports-rstclr;
+		samsung,i2s-str;
+		samsung,supports-i2s-amp;
+		samsung,lpass-subip;
+		status = "okay";
+	};
+
+	/* placeholders: the cp/bt/fm links use the machine driver's own DAIs, only the phandles are parsed */
+	audio_cp_dummy: cp_dummy { compatible = "samsung,cp_dummy"; status = "okay"; };
+	audio_fm_dummy: fm_dummy { compatible = "samsung,fm_dummy"; status = "okay"; };
+	audio_bt_dummy: bt_dummy { compatible = "samsung,bt_dummy"; status = "okay"; };
+	audio_codec_dummy: dummy-codec { compatible = "samsung,dummy-codec"; status = "okay"; };
+
+	but_zones: but_zones {
+		#list-but-cells = <3>;
+	};
+
+	sound {
+		compatible = "samsung,universal7570-cod9002x";
+		samsung,audio-cpu = <&i2s0 &i2s0 &audio_cp_dummy &audio_bt_dummy &audio_fm_dummy
+			&i2s1 &audio_cp_dummy &eax &eax &eax &eax>;
+		samsung,audio-codec = <&audio_codec_cod9002x &audio_codec_cod9002x &audio_codec_cod9002x
+			&audio_codec_dummy &audio_codec_cod9002x &audio_codec_dummy &audio_codec_dummy
+			&audio_codec_cod9002x &audio_codec_cod9002x &audio_codec_cod9002x &audio_codec_cod9002x>;
+		samsung,auxdev = <&s1403x>;
+		mic-bias-mode = <1 1 2 0>;
+		status = "okay";
+	};
+};
+
+&pinctrl_1 {
+	i2s_pmic_amp_bus: i2s-pmic-amp-bus {
+		samsung,pins = "gpz1-0", "gpz1-1", "gpz1-2", "gpz1-3", "gpz1-4", "gpz1-5";
+		samsung,pin-function = <2>;
+		samsung,pin-pud = <1>;
+		samsung,pin-drv = <0>;
+	};
+	i2s_pmic_amp_bus_idle: i2s-pmic-amp-bus-idle {
+		samsung,pins = "gpz1-0", "gpz1-1", "gpz1-2", "gpz1-3", "gpz1-4", "gpz1-5";
+		samsung,pin-function = <0>;
+		samsung,pin-pud = <1>;
+		samsung,pin-drv = <0>;
+	};
+};
+
+&speedy {
+	audio_codec_cod9002x: cod9002x@03 {
+		compatible = "codec,cod9002x";
+		reg = <0x03>;
+		i2c-speedy-address;
+		vdd-supply = <&ldo13_reg>;
+		mic-bias1-voltage = <1>;
+		mic-bias2-voltage = <1>;
+		mic-bias-ldo-voltage = <3>;
+		use-btn-adc-mode;
+		use-jack-pullup-mode;
+		io-channels = <&exynos_adc 2>;
+		io-channel-names = "adc-jack";
+		#io-channel-cells = <1>;
+		io-channel-ranges;
+		but-zones-list = <&but_zones 226 0 217>, <&but_zones 582 218 296>,
+			<&but_zones 115 297 498>, <&but_zones 114 499 1000>;
+		mic-adc-range = <1350>;
+		btn-press-delay = <0>;
+	};
+};
+
+/* TFA9896 speaker amplifier bus (stock hsi2c_0): driven from userspace by the audio HAL's TFA library via
+ * /dev/i2c-20 (alias), like the 7870 devices */
+/ {
+	aliases {
+		i2c20 = &hsi2c_0;
+		hsi2c0 = &hsi2c_0;
+	};
+
+	hsi2c_0: hsi2c@13950000 {
+		compatible = "samsung,exynos5-hsi2c";
+		samsung,check-transdone-int;
+		reg = <0x0 0x13950000 0x1000>;
+		interrupts = <0 457 0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&spk_amp_i2c>;
+		clocks = <&clock 332>, <&clock 332>;
+		clock-names = "gate_hsi2c_clk", "ipclk_hsi2c";
+		/* no samsung,scl-clk-stretching: its post-transfer idle poll never matches on 7570 and adds 100 ms to
+		 * every transfer, which makes the TFA DSP patch/RPC time out (Tfa98xx_Error_I2C_NonFatal) */
+		clock-frequency = <400000>;
+		gpio_sda = <&gpf3 1 0x1>;
+		gpio_scl = <&gpf3 0 0x1>;
+		status = "okay";
+	};
+};
+
+&pinctrl_6 {
+	spk_amp_i2c: spk-amp-i2c {
+		samsung,pins = "gpf3-0", "gpf3-1";
+		samsung,pin-function = <3>;	/* HSI2C_SCL, SDA */
+		samsung,pin-pud = <3>;
+		samsung,pin-drv = <0>;
+	};
+};

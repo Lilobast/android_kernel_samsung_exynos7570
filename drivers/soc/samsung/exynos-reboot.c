@@ -17,6 +17,7 @@
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/reboot.h>
+#include <linux/string.h>
 #include <linux/soc/samsung/exynos-soc.h>
 #include <linux/debug-snapshot.h>
 #ifdef CONFIG_EXYNOS_ACPM
@@ -278,6 +279,15 @@ static void exynos7570_power_off(void)
 	 * TODO: with a charger driver, reboot into LP charging (INFORM2 = SEC_POWER_OFF)
 	 * when a cable is attached, and wait for the power key release (s2mpu06 keys).
 	 */
+	/*
+	 * bring-up: a real power off with the cable attached lets S-Boot pick LP charging mode,
+	 * which our charger path cannot leave (no buttons = stuck). Restart into recovery instead.
+	 */
+	if (force_recovery) {
+		dev_emerg(exynos_reboot.dev, "power off requested: force_recovery, restarting instead\n");
+		exynos7570_restart(REBOOT_COLD, "recovery");
+	}
+
 	writel(SEC_POWER_OFF, pmu + E7570_INFORM2);
 	while (1) {
 		dev_emerg(exynos_reboot.dev, "power off: PS_HOLD low (try %d)\n", try++);
@@ -340,3 +350,20 @@ static int __init exynos_reboot_init(void)
 	return platform_driver_register(&exynos_reboot_driver);
 }
 subsys_initcall(exynos_reboot_init);
+
+/*
+ * J3 bring-up: S-Boot boots LP charging mode after any power cycle with the cable in, and that mode has no way
+ * back without the buttons. Under force_recovery go to recovery instead.
+ */
+static int __init exynos7570_lpm_to_recovery(void)
+{
+	if (force_recovery && exynos_reboot.reg_base &&
+	    exynos_reboot.variant == &drv_data_7570 &&
+	    strstr(saved_command_line, "androidboot.mode=charger")) {
+		pr_emerg("exynos-reboot: LP charging boot under force_recovery, restarting into recovery\n");
+		mdelay(100);
+		exynos7570_restart(REBOOT_COLD, "recovery");
+	}
+	return 0;
+}
+late_initcall(exynos7570_lpm_to_recovery);

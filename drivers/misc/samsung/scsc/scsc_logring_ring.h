@@ -1,8 +1,8 @@
-/******************************************************************************
+/****************************************************************************
  *
- *   Copyright (c) 2016-2017 Samsung Electronics Co., Ltd. All rights reserved.
+ *   Copyright (c) 2016 Samsung Electronics Co., Ltd. All rights reserved.
  *
- ******************************************************************************/
+ ****************************************************************************/
 
 #ifndef _SCSC_LOGRING_RING_H_
 #define _SCSC_LOGRING_RING_H_
@@ -30,7 +30,7 @@
  * for possible binary expansion while reading, in order to fit the reader
  * DEFAULT_TBUF_SZ in any possible case: this way we avoid to have truncated
  * data also on read while dumping big binary blobs.
- */
+ * */
 #define SCSC_MAX_BIN_BLOB_SZ		1920
 /**
  * This spare area is used to prepare a logging entry before pushing it into
@@ -238,7 +238,4 @@ int push_record_blob(struct scsc_ring_buffer *rb, int tag, int lev,
 		     int prepend_header, const void *start, size_t len);
 size_t read_next_records(struct scsc_ring_buffer *rb, int max_recs,
 			 loff_t *last_read_rec, void *tbuf, size_t tsz);
-struct scsc_ring_buffer *scsc_ring_get_snapshot(const struct scsc_ring_buffer *rb,
-						void *snap_buf, size_t snap_sz,
-						char *snap_name);
 #endif /* _SCSC_LOGRING_RING_H_ */

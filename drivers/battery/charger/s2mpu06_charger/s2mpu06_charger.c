@@ -239,6 +239,14 @@ static void s2mpu06_enable_charger_switch(struct s2mpu06_charger_data *charger,
 
 		s2mpu06_update_reg(charger->client, S2MPU06_CHG_REG_CTRL12,
 					0x00, 0x03);
+	} else if (charger->cable_type != SEC_BATTERY_CABLE_NONE) {
+		/* J3 bring-up: frozen fuel gauge -> sec_battery "full" -> charger off -> battery drains on the cable */
+		pr_err("[DEBUG] %s: turn off charger ignored (cable %d attached, J3 bring-up)\n",
+		       __func__, charger->cable_type);
+		if (s2mpu06_update_reg(charger->client,
+					S2MPU06_CHG_REG_CTRL3, CHG_MODE_EN << CHG_MODE_SHIFT,
+										CHG_MODE_MASK))
+			pr_err("%s: error updating charger ctrl3\n", __func__);
 	} else {
 		charger->full_charged = false;
 		charger->ovp = false;

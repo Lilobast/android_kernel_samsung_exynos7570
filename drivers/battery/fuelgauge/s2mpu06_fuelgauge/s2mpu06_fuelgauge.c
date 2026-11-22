@@ -71,6 +71,13 @@ struct s2mpu06_fuelgauge_data {
 
 	unsigned int pre_soc;
 
+	/* J3: frozen-gauge watchdog (raw VBAT + current registers unchanged) */
+	u32 frz_raw;
+	unsigned long frz_since;
+	int frz_samples;
+	int frz_recoveries;
+	bool frz_capped;
+
 	int irq_vbatl;
 	int irq_socl;
 };
@@ -364,6 +371,84 @@ static int s2mpu06_get_ocv(struct s2mpu06_fuelgauge_data *fuelgauge)
 	dev_dbg(&fuelgauge->i2c->dev, "%s: rocv (%d)\n", __func__, rocv);
 
 	return rocv;
+}
+
+/*
+ * J3: forced-VBAT mode (0x2A bit 3) is only meant for the 500 ms of a long-life reset. Left set, the gauge stops
+ * measuring (frozen 4313 mV / 100 %) until the battery is disconnected. Clear it and check that it stuck.
+ */
+static bool s2mpu06_fg_clear_forced_vbat(struct s2mpu06_fuelgauge_data *fuelgauge, const char *why)
+{
+	u8 reg = 0;
+	int i;
+
+	if (s2mpu06_read_reg(fuelgauge->i2c, 0x2A, &reg) < 0 || !(reg & 0x08))
+		return false;
+	for (i = 0; i < 3; i++) {
+		s2mpu06_update_reg(fuelgauge->i2c, 0x2A, 0x00, 0x08);
+		msleep(5);
+		if (s2mpu06_read_reg(fuelgauge->i2c, 0x2A, &reg) >= 0 && !(reg & 0x08))
+			break;
+	}
+	pr_warn("%s: %s: forced VBAT mode was left on, cleared (0x2A now 0x%02x, %d tries)\n",
+		__func__, why, reg, i + 1);
+	return true;
+}
+
+/* J3: restart the gauge algorithm from the measured VBAT ("dump done", as the stock SOC reset) */
+static void s2mpu06_fg_restart(struct s2mpu06_fuelgauge_data *fuelgauge)
+{
+	s2mpu06_write_reg(fuelgauge->i2c, 0x1A, 0x33);
+	msleep(300);
+	fuelgauge->initial_update_of_soc = true;
+}
+
+#define J3_FG_FROZEN_MS		(10 * 60 * 1000)
+#define J3_FG_FROZEN_SAMPLES	20
+#define J3_FG_FROZEN_CAP	15	/* % reported while the gauge stays frozen */
+
+/* J3: called on every SOC read; returns true while the gauge is considered frozen after a failed recovery */
+static bool s2mpu06_fg_check_frozen(struct s2mpu06_fuelgauge_data *fuelgauge)
+{
+	u8 v[2], c[2];
+	u32 raw;
+
+	if (s2mpu06_read_2byte_reg(fuelgauge->i2c, S2MPU06_FG_REG_RVBAT, v) < 0 ||
+	    s2mpu06_read_2byte_reg(fuelgauge->i2c, S2MPU06_FG_REG_RCUR, c) < 0)
+		return fuelgauge->frz_capped;
+	raw = v[0] | (v[1] << 8) | (c[0] << 16) | (c[1] << 24);
+
+	if (raw != fuelgauge->frz_raw || !fuelgauge->frz_since) {
+		if (fuelgauge->frz_capped)
+			pr_info("%s: gauge readings move again, reporting its SOC\n", __func__);
+		fuelgauge->frz_raw = raw;
+		fuelgauge->frz_since = jiffies;
+		fuelgauge->frz_samples = 0;
+		fuelgauge->frz_recoveries = 0;
+		fuelgauge->frz_capped = false;
+		return false;
+	}
+
+	fuelgauge->frz_samples++;
+	if (fuelgauge->frz_samples < J3_FG_FROZEN_SAMPLES ||
+	    time_before(jiffies, fuelgauge->frz_since + msecs_to_jiffies(J3_FG_FROZEN_MS)))
+		return fuelgauge->frz_capped;
+
+	/* frozen for another period: recover once, then cap */
+	if (fuelgauge->frz_recoveries == 0) {
+		pr_warn("%s: VBAT/current registers unchanged for %d min (%d reads, raw 0x%08x): restarting the gauge\n",
+			__func__, J3_FG_FROZEN_MS / 60000, fuelgauge->frz_samples, raw);
+		s2mpu06_fg_clear_forced_vbat(fuelgauge, "watchdog");
+		s2mpu06_fg_restart(fuelgauge);
+	} else if (!fuelgauge->frz_capped) {
+		pr_err("%s: gauge still frozen after a restart: reporting at most %d%% until it recovers\n",
+		       __func__, J3_FG_FROZEN_CAP);
+		fuelgauge->frz_capped = true;
+	}
+	fuelgauge->frz_recoveries++;
+	fuelgauge->frz_since = jiffies;
+	fuelgauge->frz_samples = 0;
+	return fuelgauge->frz_capped;
 }
 
 static int s2mpu06_get_vbat(struct s2mpu06_fuelgauge_data *fuelgauge)
@@ -677,6 +762,7 @@ static void s2mpu06_reset_fg(struct s2mpu06_fuelgauge_data *fuelgauge)
 
 	/* Disable i2c vbat */
 	s2mpu06_update_reg(fuelgauge->i2c, 0x2A, 0x00, 0x08);
+	s2mpu06_fg_clear_forced_vbat(fuelgauge, "reset");
 
 	s2mpu06_write_reg(fuelgauge->i2c, 0x2F, reg2F);
 	s2mpu06_write_reg(fuelgauge->i2c, 0x30, reg30);
@@ -693,7 +779,7 @@ static void s2mpu06_reset_fg(struct s2mpu06_fuelgauge_data *fuelgauge)
 
 	pr_info("%s: FG data version %02x\n", __func__, fuelgauge->info.data_ver);
 	s2mpu06_read_reg(fuelgauge->i2c, 0x2A, &temp);
-	temp &= 0xF8;
+	temp &= 0xF0;	/* J3: data version bits [2:0]; never copy forced VBAT (bit 3) back */
 	temp |= (fuelgauge->info.data_ver & 0x07);
 	s2mpu06_write_reg(fuelgauge->i2c, 0x2A, temp);	
 }
@@ -726,6 +812,19 @@ static int s2mpu06_fg_aging_check(
 		fuelgauge->age_data_info[fuelgauge->fg_age_step].cell_character0[1],
 		fuelgauge->age_data_info[fuelgauge->fg_age_step].cell_character0[2],
 		fuelgauge->age_data_info[fuelgauge->fg_age_step].cell_character0[3]);
+
+	/* J3: the gauge already holds another step's data (stock keeps the step from /efs): adopt it, no reset */
+	for (i = 0; i < fuelgauge->fg_num_age_step; i++) {
+		if (i != fuelgauge->fg_age_step &&
+		    cell_char[0] == fuelgauge->age_data_info[i].cell_character0[0] &&
+		    cell_char[1] == fuelgauge->age_data_info[i].cell_character0[1] &&
+		    cell_char[2] == fuelgauge->age_data_info[i].cell_character0[2] &&
+		    cell_char[3] == fuelgauge->age_data_info[i].cell_character0[3]) {
+			pr_info("%s: [Long life] gauge holds step %d data, using it (no reset)\n", __func__, i);
+			fuelgauge->fg_age_step = i;
+			break;
+		}
+	}
 
 	if ((cell_char[0] !=
 			fuelgauge->age_data_info[fuelgauge->fg_age_step].cell_character0[0]) ||
@@ -831,6 +930,8 @@ static int s2mpu06_fg_get_property(struct power_supply *psy,
 			if (val->intval < 0)
 				val->intval = 0;
 
+			if (s2mpu06_fg_check_frozen(fuelgauge) && val->intval > J3_FG_FROZEN_CAP * 10)
+				val->intval = J3_FG_FROZEN_CAP * 10;
 			fuelgauge->raw_capacity = val->intval;
 			/* get only integer part */
 			val->intval /= 10;
@@ -1238,6 +1339,10 @@ static int s2mpu06_fuelgauge_probe(struct platform_device *pdev)
 			goto err_reg_irq;
 		}
 	}
+
+	/* J3: an earlier boot may have left the gauge in forced-VBAT mode (frozen readings) */
+	if (s2mpu06_fg_clear_forced_vbat(fuelgauge, "probe"))
+		s2mpu06_fg_restart(fuelgauge);
 
 	fuelgauge->initial_update_of_soc = true;
 

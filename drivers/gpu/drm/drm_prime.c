@@ -800,6 +800,7 @@ struct drm_gem_object *drm_gem_prime_import_dev(struct drm_device *dev,
 	}
 
 	obj->import_attach = attach;
+	obj->resv = dma_buf->resv;	/* J3 4.19 backport (Linux 5.2) */
 
 	return obj;
 

@@ -718,6 +718,9 @@ static void exynos_pinctrl_suspend_bank(
 	struct exynos_eint_gpio_save *save = bank->soc_priv;
 	void __iomem *regs = bank->eint_base;
 
+	if (!save || !regs)	/* J3: bank without GPIO eint setup (no save area) */
+		return;
+
 	save->eint_con = readl(regs + EXYNOS_GPIO_ECON_OFFSET
 						+ bank->eint_offset);
 
@@ -774,6 +777,9 @@ static void exynos_pinctrl_resume_bank(
 {
 	struct exynos_eint_gpio_save *save = bank->soc_priv;
 	void __iomem *regs = bank->eint_base;
+
+	if (!save || !regs)	/* J3: bank without GPIO eint setup (no save area) */
+		return;
 
 	pr_debug("%s:     con %#010x => %#010x\n", bank->name,
 			readl(regs + EXYNOS_GPIO_ECON_OFFSET

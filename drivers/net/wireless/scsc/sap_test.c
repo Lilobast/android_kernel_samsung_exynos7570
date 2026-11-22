@@ -1,6 +1,6 @@
 /****************************************************************************
  *
- * Copyright (c) 2014 - 2017 Samsung Electronics Co., Ltd. All rights reserved
+ * Copyright (c) 2014 - 2016 Samsung Electronics Co., Ltd. All rights reserved
  *
  ****************************************************************************/
 #include <linux/types.h>
@@ -42,14 +42,8 @@ static int sap_test_version_supported(u16 version)
 
 static int sap_test_rx_handler(struct slsi_dev *sdev, struct sk_buff *skb)
 {
-	if (slsi_rx_blocking_signals(sdev, skb) == 0)
-		return 0;
-
-	SLSI_INFO_NODEV("TEST SAP not implemented\n");
-	/* Silently consume the skb */
-	kfree_skb(skb);
-	/* return success */
-	return 0;
+	SLSI_ERR_NODEV("TEST SAP not implemented\n");
+	return -ENOTSUPP;
 }
 
 int sap_test_init(void)

@@ -64,7 +64,12 @@ struct exynos_drm_plane_state {
 	struct exynos_drm_rect src;
 	unsigned int h_ratio;
 	unsigned int v_ratio;
+	unsigned int blend;	/* J3: EXYNOS_BLEND_* ("pixel blend mode" property) */
 };
+
+#define EXYNOS_BLEND_PREMULTI	0
+#define EXYNOS_BLEND_COVERAGE	1
+#define EXYNOS_BLEND_NONE	2
 
 static inline struct exynos_drm_plane_state *
 to_exynos_plane_state(struct drm_plane_state *state)

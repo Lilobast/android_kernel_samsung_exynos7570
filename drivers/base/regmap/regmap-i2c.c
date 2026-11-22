@@ -170,6 +170,19 @@ static int regmap_i2c_write(void *context, const void *data, size_t count)
 	struct i2c_client *i2c = to_i2c_client(dev);
 	int ret;
 
+	if (i2c->flags & I2C_CLIENT_SPEEDY) {
+		/* SPEEDY: bits 11:8 slave id, 7:0 register; the payload is the data only */
+		struct i2c_msg msg = {
+			.addr = ((const u8 *)data)[0] + ((i2c->addr & 0xf) << 8),
+			.flags = I2C_CLIENT_SPEEDY,
+			.len = count - 1,
+			.buf = (u8 *)data + 1,
+		};
+
+		ret = i2c_transfer(i2c->adapter, &msg, 1);
+		return ret == 1 ? 0 : (ret < 0 ? ret : -EIO);
+	}
+
 	ret = i2c_master_send(i2c, data, count);
 	if (ret == count)
 		return 0;
@@ -191,7 +204,8 @@ static int regmap_i2c_gather_write(void *context,
 	/* If the I2C controller can't do a gather tell the core, it
 	 * will substitute in a linear write for us.
 	 */
-	if (!i2c_check_functionality(i2c->adapter, I2C_FUNC_NOSTART))
+	if (!i2c_check_functionality(i2c->adapter, I2C_FUNC_NOSTART) ||
+	    (i2c->flags & I2C_CLIENT_SPEEDY))
 		return -ENOTSUPP;
 
 	xfer[0].addr = i2c->addr;
@@ -221,6 +235,16 @@ static int regmap_i2c_read(void *context,
 	struct i2c_client *i2c = to_i2c_client(dev);
 	struct i2c_msg xfer[2];
 	int ret;
+
+	if (i2c->flags & I2C_CLIENT_SPEEDY) {
+		xfer[0].addr = ((const u8 *)reg)[0] + ((i2c->addr & 0xf) << 8);
+		xfer[0].flags = I2C_M_RD | I2C_CLIENT_SPEEDY;
+		xfer[0].len = val_size;
+		xfer[0].buf = val;
+
+		ret = i2c_transfer(i2c->adapter, xfer, 1);
+		return ret == 1 ? 0 : (ret < 0 ? ret : -EIO);
+	}
 
 	xfer[0].addr = i2c->addr;
 	xfer[0].flags = 0;

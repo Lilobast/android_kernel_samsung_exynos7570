@@ -27,6 +27,7 @@
  * without this, the only callbacks are failure/success from request()
  */
 static int auto_start;
+void j3_usb_replug(void); /* drivers/soc/samsung/j3-bringup.c */
 module_param(auto_start, int, S_IRUGO | S_IWUSR);
 MODULE_PARM_DESC(auto_start, "Start service automatically: Default 0: disabled, 1: Enabled");
 
@@ -95,20 +96,45 @@ static u32 proc_count;
 		.llseek = generic_file_llseek                               \
 	}
 
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 10, 9))
 #define MX_PDE_DATA(inode) PDE_DATA(inode)
+#else
+#define MX_PDE_DATA(inode) (PDE(inode)->data)
+#endif
 
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 10, 9))
 #define MX_CLK20_PROCFS_SET_UID_GID(_entry) \
 	do { \
 		kuid_t proc_kuid = KUIDT_INIT(AID_MXPROC); \
 		kgid_t proc_kgid = KGIDT_INIT(AID_MXPROC); \
 		proc_set_user(_entry, proc_kuid, proc_kgid); \
 	} while (0)
+#else
+#define MX_CLK20_PROCFS_SET_UID_GID(entry) \
+	do { \
+		(entry)->uid = AID_MXPROC; \
+		(entry)->gid = AID_MXPROC; \
+	} while (0)
+#endif
 
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 10, 9))
 #define MX_CLK20_PROCFS_ADD_FILE(_sdev, name, parent, mode)                      \
 	do {                                                               \
 		struct proc_dir_entry *entry = proc_create_data(# name, mode, parent, &mx_procfs_ ## name ## _fops, _sdev); \
 		MX_CLK20_PROCFS_SET_UID_GID(entry);                              \
 	} while (0)
+#else
+#define MX_CLK20_PROCFS_ADD_FILE(_data, name, parent, mode)                      \
+	do {                                                               \
+		struct proc_dir_entry *entry;                              \
+		entry = create_proc_entry(# name, mode, parent);           \
+		if (entry) {                                               \
+			entry->proc_fops = &mx_procfs_ ## name ## _fops; \
+			entry->data = _data;                               \
+			MX_CLK20_PROCFS_SET_UID_GID(entry);                      \
+		}                                                          \
+	} while (0)
+#endif
 
 #define MX_CLK20_PROCFS_REMOVE_FILE(name, parent) remove_proc_entry(# name, parent)
 
@@ -184,18 +210,9 @@ static void mx140_clk20mhz_remove_ctrl_proc_dir(struct mx140_clk20mhz *clk20mhz)
 	}
 }
 
-/* Maxwell manager has detected a recoverable issue no action needed */
-static u8 mx140_clk20mhz_failure_notification(struct scsc_service_client *client, struct mx_syserr_decode *err)
-{
-	(void) client;
-	SCSC_TAG_INFO(CLK20, "\n");
-	return err->level;
-}
-
 /* Maxwell manager has detected an issue and the service should freeze */
-static bool mx140_clk20mhz_stop_on_failure(struct scsc_service_client *client, struct mx_syserr_decode *err)
+static void mx140_clk20mhz_stop_on_failure(struct scsc_service_client *client)
 {
-	(void) err;
 	atomic_set(&clk20mhz.mx140_clk20mhz_service_failed, 1);
 
 	mutex_lock(&clk_work_lock);
@@ -210,15 +227,12 @@ static bool mx140_clk20mhz_stop_on_failure(struct scsc_service_client *client, s
 #endif
 
 	SCSC_TAG_INFO(CLK20, "\n");
-
-	return false;
 }
 
 /* Maxwell manager has handled a failure and the chip has been resat. */
-static void mx140_clk20mhz_failure_reset(struct scsc_service_client *client, u8 level, u16 scsc_syserr_code)
+static void mx140_clk20mhz_failure_reset(struct scsc_service_client *client, u16 scsc_panic_code)
 {
-	(void)level;
-	(void)scsc_syserr_code;
+	(void)scsc_panic_code;
 	atomic_set(&clk20mhz.mx140_clk20mhz_service_failed, 1);
 
 #ifdef MX140_CLK_VERBOSE_CALLBACKS
@@ -233,6 +247,7 @@ static int mx140_clk20mhz_start_service(struct scsc_mx *mx)
 {
 	int r;
 
+	pr_err("j3 clk20: service open\n");
 	/* Open the service and get resource pointers */
 	clk20mhz.mx140_clk20mhz_service = scsc_mx_service_open(mx, SCSC_SERVICE_ID_CLK20MHZ, &clk20mhz.mx140_clk20mhz_service_client, &r);
 	if (!clk20mhz.mx140_clk20mhz_service) {
@@ -240,8 +255,8 @@ static int mx140_clk20mhz_start_service(struct scsc_mx *mx)
 		return r;
 	}
 
-	/* In case of recovery ensure WLBT has ownership */
-	if (atomic_read(&clk20mhz.mx140_clk20mhz_service_failed)) {
+	/* J3: always hand the PLL to WLBT here, after the f/w booted (stock got here through its boot-time failure) */
+	if (1) {
 		struct scsc_mif_abs *mif = scsc_mx_get_mif_abs(clk20mhz.mx);
 
 		if (!mif)
@@ -253,6 +268,7 @@ static int mx140_clk20mhz_start_service(struct scsc_mx *mx)
 		atomic_set(&clk20mhz.mx140_clk20mhz_service_failed, 0);
 	}
 
+	pr_err("j3 clk20: service opened, start\n");
 	/* Start service. Will bring-up the chip if the chip is disabled */
 	if (scsc_mx_service_start(clk20mhz.mx140_clk20mhz_service, 0)) {
 		SCSC_TAG_ERR(CLK20, "scsc_mx_service_start failed\n");
@@ -260,6 +276,7 @@ static int mx140_clk20mhz_start_service(struct scsc_mx *mx)
 	}
 
 	atomic_set(&clk20mhz.mx140_clk20mhz_service_started, 1);
+	pr_err("j3 clk20: service started\n");
 
 	/* If call back is registered, inform the user that the service has started */
 	if (atomic_read(&clk20mhz.clk_request) && clk20mhz.mx140_clk20mhz_client_cb)
@@ -315,7 +332,33 @@ static int mx140_clk20mhz_stop_service(struct scsc_mx *mx)
 	return 0;
 }
 
-#define MX140_CLK_TRIES (20)
+
+/* Determine whether recovery.img or normal image is running */
+static bool is_recovery_image(void)
+{
+	mm_segment_t fs;
+	struct kstat stat;
+	int r;
+
+	/* Current segment. */
+	fs = get_fs();
+	/* Set to kernel segment. */
+	set_fs(get_ds());
+
+	/* Presence of /sbin/recovery indicates recovery image being booted */
+	r = vfs_stat("/sbin/recovery", &stat);
+	if (r)
+		SCSC_TAG_INFO(CLK20, "normal image\n");
+	else
+		SCSC_TAG_INFO(CLK20, "recovery image\n");
+
+	/* Restore segment */
+	set_fs(fs);
+
+	return r ? false : true;
+}
+
+#define MX140_CLK_TRIES (120) /* J3: 60 s for /vendor */
 
 static void mx140_clk20mhz_work_func(struct work_struct *work)
 {
@@ -326,6 +369,18 @@ static void mx140_clk20mhz_work_func(struct work_struct *work)
 	mutex_lock(&clk_work_lock);
 
 	for (i = 0; i < MX140_CLK_TRIES; i++) {
+		/* Check for recovery image being booted.
+		 * If it is a recovery image, /vendor partition may not be available,
+		 * and we can skip using WLBT anyway, so drop out to the error path.
+		 * This will return USBPLL ownership to AP, and PLL will start without
+		 * WLBT FW involvement.
+		 */
+		if (is_recovery_image()) {
+			SCSC_TAG_INFO(CLK20, "Recovery Image: fail clk20mhz request and return ownership to AP\n");
+			r = -EINVAL;
+			goto err;
+		}
+
 		if (atomic_read(&clk20mhz.clk_request) == 0) {
 			SCSC_TAG_INFO(CLK20, "mx140_clk20mhz_start_service no longer requested\n");
 			recovery = 0;
@@ -365,6 +420,7 @@ err:
 		/* Switch USBPLL ownership to AP so USB may be used */
 		if (mif && mif->mif_cleanup)
 			mif->mif_cleanup(mif);
+		j3_usb_replug();
 	}
 
 	/* If call back is registered, inform the user that the service has failed to start */
@@ -579,9 +635,8 @@ void mx140_clk20mhz_probe(struct scsc_mx_module_client *module_client, struct sc
 	} else {
 		SCSC_TAG_INFO(CLK20, "Maxwell probed\n");
 		clk20mhz.mx = mx;
-		clk20mhz.mx140_clk20mhz_service_client.failure_notification   = mx140_clk20mhz_failure_notification;
-		clk20mhz.mx140_clk20mhz_service_client.stop_on_failure_v2   = mx140_clk20mhz_stop_on_failure;
-		clk20mhz.mx140_clk20mhz_service_client.failure_reset_v2     = mx140_clk20mhz_failure_reset;
+		clk20mhz.mx140_clk20mhz_service_client.stop_on_failure   = mx140_clk20mhz_stop_on_failure;
+		clk20mhz.mx140_clk20mhz_service_client.failure_reset     = mx140_clk20mhz_failure_reset;
 
 		mx140_clk20mhz_create_ctrl_proc_dir(&clk20mhz);
 
@@ -772,3 +827,27 @@ module_exit(mx140_clk20mhz_exit);
 MODULE_DESCRIPTION("Samsung Maxwell 20MHz Clock Service");
 MODULE_AUTHOR("SLSI");
 MODULE_LICENSE("GPL and additional rights");
+
+/* J3: no USB PHY client (stock exynos-usbdrd requested it). Bring-up: the 20 MHz service is requested by writing 1
+ * to /sys/module/scsc_mx140_clk/parameters/j3_request (USB-safe boot while the handover is debugged). */
+static int j3_request_set(const char *val, const struct kernel_param *kp)
+{
+	int r = param_set_int(val, kp);
+
+	if (!r && *(int *)kp->arg) {
+		pr_err("j3 clk20: request from sysfs\n");
+		mx140_clk20mhz_request();
+	}
+	return r;
+}
+static const struct kernel_param_ops j3_request_ops = { .set = j3_request_set, .get = param_get_int };
+static int j3_request;
+module_param_cb(j3_request, &j3_request_ops, &j3_request, 0644);
+
+/* J3: the USB PHY gets its 20 MHz from WLBT once WLBT runs, so keep the clk20mhz service up from boot (stock: the
+ * exynos-usbdrd PHY requested it) */
+static int __init mx140_clk20mhz_j3_boot(void)
+{
+	return mx140_clk20mhz_request();
+}
+late_initcall(mx140_clk20mhz_j3_boot);

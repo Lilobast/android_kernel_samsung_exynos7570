@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Galaxy J3 2017 (SM-J330F) input, from the 3.18 j3y17lte_common.dtsi:
+ * - Synaptics RMI4 touch of the TD4100 TDDI panel (touch powered with the display) on I2C_TSP @13840000,
+ *   ATTN on gpc3-2 (3.18 irq_type 8200 = IRQF_ONESHOT | IRQF_TRIGGER_LOW). Mainline rmi4 driver.
+ * - Volume up gpa0-7, home gpa0-4, volume down gpa2-3. Polled for now: these are wakeup EINTs, and the
+ *   wakeup EINT path (also the S2MPU06 power key irq on gpa0-5) does not deliver interrupts yet on 4.19.
+ * The capacitive back/recents keys (coreriver tc305k on a gpio i2c bus) come later.
+ */
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+&pinctrl_0 {
+	key_volup: key-volup {
+		samsung,pins = "gpa0-7";
+		samsung,pin-function = <0>;
+		samsung,pin-pud = <3>;
+		samsung,pin-drv = <0>;
+	};
+
+	key_home: key-home {
+		samsung,pins = "gpa0-4";
+		samsung,pin-function = <0>;
+		samsung,pin-pud = <3>;
+		samsung,pin-drv = <0>;
+	};
+
+	tkey_irq: tkey-irq {
+		samsung,pins = "gpa0-2";
+		samsung,pin-function = <0xf>;
+		samsung,pin-pud = <0>;
+		samsung,pin-drv = <0>;
+	};
+
+	key_voldown: key-voldown {
+		samsung,pins = "gpa2-3";
+		samsung,pin-function = <0>;
+		samsung,pin-pud = <3>;
+		samsung,pin-drv = <0>;
+	};
+};
+
+&pinctrl_7 {
+	attn_irq: attn-irq {
+		samsung,pins = "gpc3-2";
+		samsung,pin-function = <0>;
+		samsung,pin-pud = <0>;
+		samsung,pin-drv = <0>;
+	};
+};
+
+/ {
+	gpio_keys: gpio-keys {
+		compatible = "gpio-keys-polled";
+		poll-interval = <30>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&key_volup &key_home &key_voldown>;
+
+		volup {
+			label = "Volume Up";
+			linux,code = <KEY_VOLUMEUP>;
+			gpios = <&gpa0 7 GPIO_ACTIVE_LOW>;
+			debounce-interval = <15>;
+		};
+
+		home {
+			label = "Home";
+			linux,code = <KEY_HOMEPAGE>;
+			gpios = <&gpa0 4 GPIO_ACTIVE_LOW>;
+			debounce-interval = <15>;
+		};
+
+		voldown {
+			label = "Volume Down";
+			linux,code = <KEY_VOLUMEDOWN>;
+			gpios = <&gpa2 3 GPIO_ACTIVE_LOW>;
+			debounce-interval = <15>;
+		};
+	};
+
+	/* Capacitive recents/back keys: Coreriver TC305K on a gpio i2c bus (3.18 i2c@20), LDO19 always on */
+	i2c-gpio-tkey {
+		compatible = "i2c-gpio";
+		sda-gpios = <&gpc4 0 GPIO_ACTIVE_HIGH>;
+		scl-gpios = <&gpc4 1 GPIO_ACTIVE_HIGH>;
+		i2c-gpio,delay-us = <5>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		touchkey@20 {
+			compatible = "coreriver,tc305k";
+			reg = <0x20>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&tkey_irq>;
+			interrupt-parent = <&gpa0>;
+			interrupts = <2 IRQ_TYPE_EDGE_FALLING>;
+		};
+	};
+
+	/* I2C_TSP (3.18 i2c_3) */
+	i2c_3: i2c@13840000 {
+		compatible = "samsung,s3c2440-i2c";
+		reg = <0x0 0x13840000 0x100>;
+		interrupts = <0 425 4>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&i2c3_bus>;
+		clocks = <&clock 302>, <&clock 302>;
+		clock-names = "rate_i2c", "gate_i2c";
+		samsung,i2c-sda-delay = <100>;
+		samsung,i2c-max-bus-freq = <400000>;
+		status = "okay";
+
+		touchscreen@4b {
+			compatible = "syna,rmi4-i2c";
+			reg = <0x4b>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&attn_irq>;
+			/* no interrupts: polled (rmi_driver.c J3 bring-up), the ATTN EINT power-cycles the board */
+
+			rmi4-f01@1 {
+				reg = <0x1>;
+				syna,nosleep-mode = <1>;
+			};
+
+			rmi4-f11@11 {
+				reg = <0x11>;
+				syna,sensor-type = <1>;
+			};
+
+			rmi4-f12@12 {
+				reg = <0x12>;
+				syna,sensor-type = <1>;
+			};
+		};
+	};
+};

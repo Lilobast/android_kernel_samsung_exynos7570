@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: GPL-2.0
+/* J3: pstore/ramoops in the last 1 MB of the bootloader's exynos-snapshot area (kept across warm resets;
+ * exynos_ss is shrunk to 0xb00000 by pm-import.sh). Read after a crash in /sys/fs/pstore. */
+&{/reserved-memory} {
+	/* j3-pm sleep breadcrumbs (drivers/soc/samsung/j3-pm.c) */
+	j3_pm_crumbs@45010000 {
+		reg = <0x0 0x45010000 0x1000>;
+		no-map;
+	};
+	ramoops@47100000 {
+		compatible = "ramoops";
+		reg = <0x0 0x47100000 0x100000>;
+		record-size = <0x20000>;
+		console-size = <0x80000>;
+		pmsg-size = <0x20000>;
+		ftrace-size = <0x0>;
+	};
+};

@@ -245,6 +245,13 @@ static ssize_t actual_brightness_show(struct device *dev,
 }
 static DEVICE_ATTR_RO(actual_brightness);
 
+/* J3: upstream 5.1 "scale" (drm_hwcomposer requires it); all backlights here are PWM-linear */
+static ssize_t scale_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	return sprintf(buf, "linear\n");
+}
+static DEVICE_ATTR_RO(scale);
+
 static struct class *backlight_class;
 
 #ifdef CONFIG_PM_SLEEP
@@ -292,6 +299,7 @@ static struct attribute *bl_device_attrs[] = {
 	&dev_attr_actual_brightness.attr,
 	&dev_attr_max_brightness.attr,
 	&dev_attr_type.attr,
+	&dev_attr_scale.attr,
 	NULL,
 };
 ATTRIBUTE_GROUPS(bl_device);

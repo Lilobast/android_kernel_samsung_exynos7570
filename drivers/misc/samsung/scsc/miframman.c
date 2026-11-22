@@ -10,7 +10,6 @@
 #include <scsc/scsc_logring.h>
 #include "scsc_mif_abs.h"
 
-#include "scsc/api/bt_audio.h"
 #include "miframman.h"
 #include "mifproc.h"
 
@@ -42,84 +41,57 @@ void miframman_init(struct miframman *ram, void *start_dram, size_t size_pool, v
 	mifproc_create_ramman_proc_dir(ram);
 }
 
-void miframabox_init(struct mifabox *mifabox, void *start_aboxram)
-{
-	/* No locking as not a shared resource */
-	mifabox->aboxram = (struct scsc_bt_audio_abox *)start_aboxram;
-}
-
 void *__miframman_alloc(struct miframman *ram, size_t nbytes, int tag)
 {
 	unsigned int index = 0;
-	unsigned int mem_itr_index = 0;
 	unsigned int available;
 	unsigned int i;
-	unsigned int min_available_blocks = MIFRAMMAN_NUM_BLOCKS;
-	size_t       num_blocks = 0;
+	size_t       num_blocks;
 	void         *free_mem = NULL;
-	bool 		 has_available_blocks = false;
 
-	if (!nbytes || nbytes > ram->free_mem) {
-		SCSC_TAG_INFO(MIF, "nbytes > ram->free_mem");
+	if (!nbytes || nbytes > ram->free_mem)
 		goto end;
-	}
 
 	/* Number of blocks required (rounding up) */
 	num_blocks = nbytes / MIFRAMMAN_BLOCK_SIZE +
 		     ((nbytes % MIFRAMMAN_BLOCK_SIZE) > 0 ? 1 : 0);
 
-	if (num_blocks > ram->num_blocks) {
-		SCSC_TAG_INFO(MIF, "num_blocks > ram->num_blocks\n");
+	if (num_blocks > ram->num_blocks)
 		goto end;
-	}
 
-	/* Iterate through whole memory and find shortest contiguous memory region
-	 * from where allocation can be made
-	 */
-	while (mem_itr_index <= (ram->num_blocks - num_blocks)) {
+	while (index <= (ram->num_blocks - num_blocks)) {
 		available = 0;
 
-		/* Search for next consecutive block */
-		for (i = 0; i < (ram->num_blocks - mem_itr_index); i++) {
-			if (ram->bitmap[i + mem_itr_index] != BLOCK_FREE)
+		/* Search consecutive blocks */
+		for (i = 0; i < num_blocks; i++) {
+			if (ram->bitmap[i + index] != BLOCK_FREE)
 				break;
 			available++;
 		}
+		if (available == num_blocks) {
+			free_mem = ram->start_dram +
+				   MIFRAMMAN_BLOCK_SIZE * index;
 
-		if (available >= num_blocks) {
-			has_available_blocks = true;
-
-			if (available < min_available_blocks) {
-				min_available_blocks = available;
-				index = mem_itr_index;
-			}
-		}
-		mem_itr_index = mem_itr_index + available + 1;
-	}
-
-	/* If we have found the memory we need */
-	if (has_available_blocks) {
-		free_mem = ram->start_dram +
-			MIFRAMMAN_BLOCK_SIZE * index;
-
-		/* Mark the block boundary as used */
-		ram->bitmap[index] = BLOCK_BOUND;
-		ram->bitmap[index] |= (u8)(tag <<  MIFRAMMAN_BLOCK_OWNER_SHIFT); /* Add owner tack for tracking */
-		index++;
-
-		/* Additional blocks in this allocation */
-		for (i = 1; i < num_blocks; i++) {
-			ram->bitmap[index] = BLOCK_INUSE;
+			/* Mark the block boundary as used */
+			ram->bitmap[index] = BLOCK_BOUND;
 			ram->bitmap[index] |= (u8)(tag <<  MIFRAMMAN_BLOCK_OWNER_SHIFT); /* Add owner tack for tracking */
 			index++;
-		}
 
-		ram->free_mem -= num_blocks * MIFRAMMAN_BLOCK_SIZE;
-		goto exit;
+			/* Additional blocks in this allocation */
+			for (i = 1; i < num_blocks; i++) {
+				ram->bitmap[index] = BLOCK_INUSE;
+				ram->bitmap[index] |= (u8)(tag <<  MIFRAMMAN_BLOCK_OWNER_SHIFT); /* Add owner tack for tracking */
+				index++;
+			}
+
+			ram->free_mem -= num_blocks * MIFRAMMAN_BLOCK_SIZE;
+			goto exit;
+		} else
+			index = index + available + 1;
 	}
 end:
-	SCSC_TAG_INFO(MIF, "Not enough shared memory (nbytes %zd, free_mem %u, num_blocks %zd, ram_num_blocks %u)\n",
-		nbytes, ram->free_mem, num_blocks, ram->num_blocks);
+	SCSC_TAG_INFO(MIF, "Not enough shared memory (nbytes %zd, free_mem %u)\n",
+		      nbytes, ram->free_mem);
 	return NULL;
 exit:
 	return free_mem;
@@ -236,13 +208,6 @@ void miframman_deinit(struct miframman *ram)
 	ram->free_mem = 0;
 
 	mifproc_remove_ramman_proc_dir(ram);
-}
-
-void miframabox_deinit(struct mifabox *mifabox)
-{
-	/* not dynamic - so just mark as NULL */
-	/* Maybe this function should be empty? */
-	mifabox->aboxram = NULL;
 }
 
 /* Log current allocations in a ramman in proc */

@@ -69,10 +69,19 @@ static int td4100_write(struct td4100 *td, const u8 *seq, size_t len)
 static void td4100_set_brightness(struct td4100 *td)
 {
 	int b = clamp(td->bl->props.brightness, 0, TD4100_EXTEND_BRIGHTNESS);
-	u8 cmd[2] = { MIPI_DCS_SET_DISPLAY_BRIGHTNESS, td4100_brightness_table[b] };
+	/* J3: never 0 (backlight off) from the slider; screen off is DISPLAY_OFF + backlight IC off */
+	u8 cmd[2] = { MIPI_DCS_SET_DISPLAY_BRIGHTNESS, max_t(u8, td4100_brightness_table[b], 2) };
 
 	td4100_write(td, cmd, sizeof(cmd));
 }
+
+/* J3: off = display off + backlight IC off, the panel (and its TDDI touch) stays out of sleep */
+static bool td4100_sleep;
+static int __init td4100_setup_sleep(char *s)
+{
+	return kstrtobool(s, &td4100_sleep) ? 0 : 1;
+}
+__setup("j3_td4100_sleep=", td4100_setup_sleep);
 
 static void td4100_isl98611_init(struct td4100 *td)
 {
@@ -145,6 +154,11 @@ static int td4100_enable(struct drm_panel *panel)
 		td4100_write_seq(td, SEQ_SLEEP_OUT);
 		msleep(100);
 		td->need_init = false;
+	} else if (!td4100_sleep) {
+		/* J3: only the display and the backlight were off */
+		gpiod_direction_output(td->blic, 1);
+		usleep_range(1000, 2000);
+		td4100_isl98611_init(td);
 	} else {
 		td4100_write_seq(td, SEQ_SLEEP_OUT);
 		msleep(120);
@@ -171,8 +185,12 @@ static int td4100_disable(struct drm_panel *panel)
 
 	td4100_write_seq(td, SEQ_DISPLAY_OFF);
 	msleep(20);
-	td4100_write_seq(td, SEQ_SLEEP_IN);
-	msleep(90);
+	if (td4100_sleep) {
+		td4100_write_seq(td, SEQ_SLEEP_IN);
+		msleep(90);
+	} else {
+		gpiod_direction_output(td->blic, 0);	/* J3: backlight off, panel awake */
+	}
 	td->enabled = false;
 	dev_info(&td->dsi->dev, "display off\n");
 out:

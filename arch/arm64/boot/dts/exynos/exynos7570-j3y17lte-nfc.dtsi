@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Galaxy J3 2017 (SM-J330FN, board rev 4 = stock exynos7570-j3y17lte_eur_open_04.dts): Samsung S3NRN81 NFC
+ * controller "sec-nfc" at 0x27 on hsi2c_4. PD is driven through the PMU clkctrl register (no ven-gpio), clock
+ * request is the hardware function of gpc2-3. Driver: drivers/nfc/sec_nfc_j3.c (stock 3.18 port).
+ */
+&pinctrl_0 {
+	nfc_int: nfc-int {
+		samsung,pins = "gpa2-7";
+		samsung,pin-function = <0>;
+		samsung,pin-pud = <1>;
+	};
+	nfc_clk: nfc-clk {
+		samsung,pins = "gpq0-0";
+		samsung,pin-function = <2>;
+		samsung,pin-pud = <0>;
+	};
+};
+
+/* the generic exynos7570-pinctrl.dtsi groups are another board's; J3 values from stock j3y17lte_common.dtsi */
+&nfc_pvdd_en {
+	samsung,pins = "gpc0-1";
+	samsung,pin-function = <1>;
+	samsung,pin-pud = <0>;
+	samsung,pin-val = <0>;
+};
+
+&nfc_firm {
+	samsung,pins = "gpf3-2";
+	samsung,pin-function = <1>;
+	samsung,pin-pud = <0>;
+	samsung,pin-val = <0>;
+};
+
+&nfc_pd {
+	samsung,pin-pud = <0>;
+};
+
+/ {
+	aliases {
+		i2c4 = &hsi2c_4;
+		hsi2c4 = &hsi2c_4;
+	};
+
+	hsi2c_4: hsi2c@138B0000 {
+		compatible = "samsung,exynos5-hsi2c";
+		samsung,check-transdone-int;
+		reg = <0x0 0x138B0000 0x1000>;
+		interrupts = <0 450 0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&hs_i2c4_bus>;
+		clocks = <&clock 322>, <&clock 322>;
+		clock-names = "gate_hsi2c_clk", "ipclk_hsi2c";
+		/* no samsung,scl-clk-stretching (adds a 100 ms idle poll per transfer on 7570, see hsi2c_0) */
+		clock-frequency = <400000>;
+		gpio_sda = <&gpf1 0 0x1>;
+		gpio_scl = <&gpf1 1 0x1>;
+		status = "okay";
+
+		sec-nfc@27 {
+			compatible = "sec-nfc";
+			reg = <0x27>;
+			interrupts = <6 0 0>;
+			interrupt-parent = <&gpa2>;
+			sec-nfc,nfc_pd = <&gpc2 2 0x2>;
+			sec-nfc,firm-gpio = <&gpf3 2 1>;
+			sec-nfc,irq-gpio = <&gpa2 7 0>;
+			sec-nfc,nfc_clkreq = <&gpc2 3 0x2>;
+			sec-nfc,pvdd_en = <&gpc0 1 1>;
+			sec-nfc,check_nfc = <&gpa2 5 0>;
+			clkctrl-reg = <0x11C8600C>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&nfc_pd &nfc_firm &nfc_int &nfc_clk &nfc_pvdd_en &nfc_clk_req>;
+		};
+	};
+};

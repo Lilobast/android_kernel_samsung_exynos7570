@@ -57,6 +57,9 @@ struct decon7570_context {
 	bool				bootloader_on;
 	wait_queue_head_t		wait_vsync_queue;
 	atomic_t			wait_vsync_event;
+	/* J3: flip event waiting for the shadow update (event_lock) */
+	struct drm_pending_vblank_event	*flip_event;
+	struct delayed_work		flip_timeout;	/* J3: never leave a flip pending */
 
 	/* stage D1 fallback: fixed panel mode taken over from the bootloader */
 	bool				fixed_output;
@@ -83,7 +86,7 @@ static const uint32_t decon7570_formats[] = {
 static const enum drm_plane_type decon7570_win_types[WINDOWS_NR] = {
 	DRM_PLANE_TYPE_PRIMARY,
 	DRM_PLANE_TYPE_OVERLAY,
-	DRM_PLANE_TYPE_CURSOR,
+	DRM_PLANE_TYPE_OVERLAY,	/* J3: a plain overlay for drm_hwcomposer (no cursor on a phone) */
 };
 
 static inline u32 dc_read(struct decon7570_context *ctx, u32 reg)
@@ -130,14 +133,9 @@ static void decon7570_wait_for_vblank(struct exynos_drm_crtc *crtc)
 }
 
 /* video mode: frame (vsync) interrupt, as decon_reg_set_int() in 3.18 */
-static int decon7570_enable_vblank(struct exynos_drm_crtc *crtc)
+static void decon7570_write_vblank(struct decon7570_context *ctx, bool on)
 {
-	struct decon7570_context *ctx = crtc->ctx;
-
-	if (ctx->suspended)
-		return -EPERM;
-
-	if (!test_and_set_bit(0, &ctx->irq_flags)) {
+	if (on) {
 		dc_write_mask(ctx, VIDINTCON1, VIDINTCON1_INT_FRAME,
 			      VIDINTCON1_INT_FRAME);	/* clear stale pending */
 		dc_write_mask(ctx, VIDINTCON0,
@@ -145,8 +143,20 @@ static int decon7570_enable_vblank(struct exynos_drm_crtc *crtc)
 			      VIDINTCON0_FRAMESEL0_VSYNC,
 			      VIDINTCON0_INT_ENABLE | VIDINTCON0_INT_FRAME |
 			      (0x3 << 15));
+	} else {
+		dc_write_mask(ctx, VIDINTCON0, 0,
+			      VIDINTCON0_INT_ENABLE | VIDINTCON0_INT_FRAME);
 	}
+}
 
+/* J3: irq_flags bit 0 = DRM wants vblank irqs; the registers follow it while the DECON is up */
+static int decon7570_enable_vblank(struct exynos_drm_crtc *crtc)
+{
+	struct decon7570_context *ctx = crtc->ctx;
+
+	set_bit(0, &ctx->irq_flags);
+	if (!ctx->suspended)
+		decon7570_write_vblank(ctx, true);
 	return 0;
 }
 
@@ -154,12 +164,29 @@ static void decon7570_disable_vblank(struct exynos_drm_crtc *crtc)
 {
 	struct decon7570_context *ctx = crtc->ctx;
 
-	if (ctx->suspended)
-		return;
+	clear_bit(0, &ctx->irq_flags);
+	if (!ctx->suspended)
+		decon7570_write_vblank(ctx, false);
+}
 
-	if (test_and_clear_bit(0, &ctx->irq_flags))
-		dc_write_mask(ctx, VIDINTCON0, 0,
-			      VIDINTCON0_INT_ENABLE | VIDINTCON0_INT_FRAME);
+/* WINCHMAP0 DMA selector per window: 1 = IDMA_G0, 2 = IDMA_G1, 0 = IDMA_VG0 (3.18 decon_reg_config_win_channel) */
+static const u32 decon7570_win_dma[WINDOWS_NR] = { 1, 2, 0 };
+
+/* J3: the alpha-less variant of a format, for opaque (blend mode None) layers */
+static u32 decon7570_opaque_format(u32 format)
+{
+	switch (format) {
+	case DRM_FORMAT_ARGB8888:
+		return DRM_FORMAT_XRGB8888;
+	case DRM_FORMAT_ABGR8888:
+		return DRM_FORMAT_XBGR8888;
+	case DRM_FORMAT_RGBA8888:
+		return DRM_FORMAT_RGBX8888;
+	case DRM_FORMAT_BGRA8888:
+		return DRM_FORMAT_BGRX8888;
+	default:
+		return format;
+	}
 }
 
 static u32 decon7570_bppmode(u32 format, bool *alpha)
@@ -214,6 +241,7 @@ static void decon7570_update_plane(struct exynos_drm_crtc *crtc,
 	struct drm_framebuffer *fb = state->base.fb;
 	unsigned int win = plane->index;
 	unsigned int cpp = fb->format->cpp[0];
+	unsigned int plane_alpha = state->base.alpha >> 8;	/* J3: 16-bit DRM alpha -> 8-bit */
 	unsigned int last_x, last_y;
 	bool alpha;
 	u32 val;
@@ -221,10 +249,11 @@ static void decon7570_update_plane(struct exynos_drm_crtc *crtc,
 	if (ctx->suspended)
 		return;
 
-	/* DMA channel: window N reads IDMA G(N) (decon_reg_set_default_win_channel) */
-	dc_write_mask(ctx, WINCHMAP0, WINCHMAP_DMA(win + 1, win),
+	/* DMA channel (decon7570_win_dma): every enabled window needs its own existing IDMA */
+	dc_write_mask(ctx, WINCHMAP0, WINCHMAP_DMA(decon7570_win_dma[win], win),
 		      WINCHMAP_MASK(win));
 	dc_write(ctx, WIN_MAP(win), 0);
+	dc_write(ctx, BLENDCON, BLENDCON_NEW_8BIT_ALPHA_VALUE);
 
 	dc_write(ctx, VIDW_ADD0(win),
 		 (u32)exynos_drm_fb_dma_addr(fb, 0));
@@ -240,14 +269,24 @@ static void decon7570_update_plane(struct exynos_drm_crtc *crtc,
 	dc_write(ctx, VIDOSD_B(win),
 		 VIDOSD_B_BOTRIGHT_X(last_x ? last_x - 1 : 0) |
 		 VIDOSD_B_BOTRIGHT_Y(last_y ? last_y - 1 : 0));
-	dc_write(ctx, VIDOSD_C(win), 0);
-	dc_write(ctx, VIDOSD_D(win), VIDOSD_D_ALPHA1_R_F(0xff) |
-				     VIDOSD_D_ALPHA1_G_F(0xff) |
-				     VIDOSD_D_ALPHA1_B_F(0xff));
+	/* J3: plane alpha as 3.18 decon_set_alpha_blending: ALPHA0 = plane alpha, ALPHA1 = 0 */
+	if (plane_alpha < 0xff) {
+		dc_write(ctx, VIDOSD_C(win), (plane_alpha << 16) | (plane_alpha << 8) | plane_alpha);
+		dc_write(ctx, VIDOSD_D(win), 0);
+	} else {
+		dc_write(ctx, VIDOSD_C(win), 0);
+		dc_write(ctx, VIDOSD_D(win), VIDOSD_D_ALPHA1_R_F(0xff) |
+					     VIDOSD_D_ALPHA1_G_F(0xff) |
+					     VIDOSD_D_ALPHA1_B_F(0xff));
+	}
 
-	val = decon7570_bppmode(fb->format->format, &alpha);
+	/* J3: blend mode None = opaque layer, its alpha channel is undefined: scan it out as the X format */
+	val = decon7570_bppmode(state->blend == EXYNOS_BLEND_NONE ?
+				decon7570_opaque_format(fb->format->format) :
+				fb->format->format, &alpha);
 	if (alpha)
-		val |= WINCON_BLD_PIX | WINCON_ALPHA_SEL | WINCON_ALPHA_MUL;
+		val |= WINCON_BLD_PIX | WINCON_ALPHA_SEL |
+		       (plane_alpha < 0xff ? WINCON_ALPHA_MUL : 0);	/* pixel alpha x ALPHA0 */
 	val |= WINCON_OUTSTAND_MAX_DEFAULT << WINCON_OUTSTAND_MAX_POS;
 	val |= (fb->pitches[0] / cpp < 128) ? WINCON_BURSTLEN_8WORD :
 					     WINCON_BURSTLEN_16WORD;
@@ -257,10 +296,13 @@ static void decon7570_update_plane(struct exynos_drm_crtc *crtc,
 	/* premultiplied "src over" for the upper windows */
 	if (win)
 		dc_write(ctx, BLENDE(win - 1),
-			 BLENDE_P_FUNC(BLENDE_COEF_ONE_MINUS_ALPHA_A) |
-			 BLENDE_Q_FUNC(BLENDE_COEF_ONE_MINUS_ALPHA_A) |
-			 BLENDE_A_FUNC(BLENDE_COEF_ONE) |
-			 BLENDE_B_FUNC(BLENDE_COEF_ONE_MINUS_ALPHA_A));
+			 BLENDE_P_FUNC(BLENDE_COEF_ZERO) |
+			 BLENDE_Q_FUNC(BLENDE_COEF_ZERO) |
+			 BLENDE_A_FUNC((alpha && state->blend == EXYNOS_BLEND_COVERAGE) ?
+					BLENDE_COEF_ALPHA_A :
+					plane_alpha < 0xff ? BLENDE_COEF_ALPHA0 : BLENDE_COEF_ONE) |
+			 BLENDE_B_FUNC((!alpha && plane_alpha == 0xff) ? BLENDE_COEF_ZERO :
+					BLENDE_COEF_ONE_MINUS_ALPHA_A));
 
 	decon7570_shadow_protect_win(ctx, win, false);
 	decon7570_update(ctx);
@@ -281,6 +323,75 @@ static void decon7570_disable_plane(struct exynos_drm_crtc *crtc,
 	decon7570_update(ctx);
 }
 
+/*
+ * J3: page-flip completion. The event is sent from the frame interrupt once DECON has applied the shadow
+ * registers (DECON_UPDATE.STANDALONE_F self-clears), not at the first frame interrupt after the flush.
+ */
+static void decon7570_complete_flip(struct decon7570_context *ctx, bool force);
+
+static void decon7570_flip_timeout_fn(struct work_struct *work)
+{
+	struct decon7570_context *ctx = container_of(to_delayed_work(work),
+						     struct decon7570_context, flip_timeout);
+
+	if (READ_ONCE(ctx->flip_event)) {
+		dev_warn_ratelimited(ctx->dev, "flip not latched in 100 ms (UPDATE %08x), completing\n",
+				     dc_read(ctx, DECON_UPDATE));
+		decon7570_complete_flip(ctx, true);
+	}
+}
+
+static bool decon7570_any_window_on(struct decon7570_context *ctx)
+{
+	int i;
+
+	for (i = 0; i < WINDOWS_NR; i++)
+		if (dc_read(ctx, WINCON(i)) & WINCON_ENWIN)
+			return true;
+	return false;
+}
+
+static void decon7570_queue_flip(struct decon7570_context *ctx)
+{
+	struct drm_crtc *crtc = &ctx->crtc->base;
+	struct drm_pending_vblank_event *event = crtc->state->event;
+	unsigned long flags;
+
+	if (!event)
+		return;
+	crtc->state->event = NULL;
+
+	WARN_ON(drm_crtc_vblank_get(crtc) != 0);
+
+	spin_lock_irqsave(&crtc->dev->event_lock, flags);
+	if (ctx->flip_event) {
+		/* previous flip still pending (should not happen): complete it now */
+		drm_crtc_send_vblank_event(crtc, ctx->flip_event);
+		drm_crtc_vblank_put(crtc);
+	}
+	ctx->flip_event = event;
+	spin_unlock_irqrestore(&crtc->dev->event_lock, flags);
+}
+
+static void decon7570_complete_flip(struct decon7570_context *ctx, bool force)
+{
+	struct drm_crtc *crtc;
+	unsigned long flags;
+
+	if (!ctx->crtc)
+		return;
+	crtc = &ctx->crtc->base;
+
+	spin_lock_irqsave(&crtc->dev->event_lock, flags);
+	if (ctx->flip_event &&
+	    (force || !(dc_read(ctx, DECON_UPDATE) & DECON_UPDATE_STANDALONE_F))) {
+		drm_crtc_send_vblank_event(crtc, ctx->flip_event);
+		drm_crtc_vblank_put(crtc);
+		ctx->flip_event = NULL;
+	}
+	spin_unlock_irqrestore(&crtc->dev->event_lock, flags);
+}
+
 static void decon7570_atomic_flush(struct exynos_drm_crtc *crtc)
 {
 	struct decon7570_context *ctx = crtc->ctx;
@@ -292,7 +403,13 @@ static void decon7570_atomic_flush(struct exynos_drm_crtc *crtc)
 	for (i = 0; i < WINDOWS_NR; i++)
 		decon7570_shadow_protect_win(ctx, i, false);
 	decon7570_update(ctx);
-	exynos_crtc_handle_event(crtc);
+	decon7570_queue_flip(ctx);
+	if (ctx->flip_event) {
+		if (!decon7570_any_window_on(ctx))
+			decon7570_complete_flip(ctx, true);	/* nothing scanned out from buffers */
+		else
+			mod_delayed_work(system_wq, &ctx->flip_timeout, msecs_to_jiffies(100));
+	}
 }
 
 static void decon7570_enable(struct exynos_drm_crtc *crtc)
@@ -316,8 +433,7 @@ static void decon7570_enable(struct exynos_drm_crtc *crtc)
 
 	ctx->suspended = false;
 
-	if (test_and_clear_bit(0, &ctx->irq_flags))
-		decon7570_enable_vblank(ctx->crtc);
+	decon7570_write_vblank(ctx, test_bit(0, &ctx->irq_flags));
 }
 
 static void decon7570_disable(struct exynos_drm_crtc *crtc)
@@ -336,6 +452,7 @@ static void decon7570_disable(struct exynos_drm_crtc *crtc)
 	 * the video stream stopped, so DECON keeps running (windows off = black).
 	 * D2: the DSIM already stopped the output before powering the link down.
 	 */
+	decon7570_complete_flip(ctx, true);
 	pm_runtime_put_sync(ctx->dev);
 	ctx->suspended = true;
 }
@@ -539,6 +656,7 @@ static irqreturn_t decon7570_irq_handler(int irq, void *dev_id)
 		return IRQ_HANDLED;
 
 	drm_crtc_handle_vblank(&ctx->crtc->base);
+	decon7570_complete_flip(ctx, false);
 	if (atomic_read(&ctx->wait_vsync_event)) {
 		atomic_set(&ctx->wait_vsync_event, 0);
 		wake_up(&ctx->wait_vsync_queue);
@@ -734,6 +852,7 @@ static int decon7570_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
+	INIT_DELAYED_WORK(&ctx->flip_timeout, decon7570_flip_timeout_fn);
 	ctx->fixed_output = of_property_read_bool(dev->of_node,
 						  "samsung,d1-fixed-output");
 	of_property_read_u32(dev->of_node, "samsung,width-mm", &ctx->width_mm);

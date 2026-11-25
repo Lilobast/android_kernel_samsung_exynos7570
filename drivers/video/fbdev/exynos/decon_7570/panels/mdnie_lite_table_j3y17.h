@@ -463,18 +463,18 @@ static struct mdnie_table main_table[SCENARIO_MAX][MODE_MAX] = {
 #undef MDNIE_SET
 
 /*
- * C8h (seq index 2): byte 1 enables the block, then three R/G/B gain sets
- * (0xFC = unity). The stock eBook preset uses it for its warm tint:
- * 01 .. FC E7 48 | FC E7 48 | FC E7 48.
+ * C8h (seq index 2): byte 1 enables the block, then one 18-byte digital gamma block per channel
+ * (R, G, B), each with three points (0xFC = unity). The stock eBook preset (FC E7 48 in every block)
+ * is a neutral curve, not a tint; scaling a whole block scales that channel.
  */
 static struct mdnie_gain_info gain_info = {
 	.index = 2,
 	.reg = 0xC8,
 	.en = 1,
 	.sets = 3,
-	.r = {6, 24, 42},
-	.g = {12, 30, 48},
-	.b = {18, 36, 54},
+	.r = {6, 12, 18},
+	.g = {24, 30, 36},
+	.b = {42, 48, 54},
 };
 
 static struct mdnie_tune tune_info = {

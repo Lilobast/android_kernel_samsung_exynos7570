@@ -132,7 +132,8 @@ struct mdnie_color_lens_info {
 struct mdnie_gain_info {
 	u32 index;	/* seq index of the gain command */
 	u32 reg;	/* expected register (cmd[0]) */
-	u32 en;		/* offset of the enable byte */
+	u32 en;		/* offset of the enable byte (0: none) */
+	u32 en_val;	/* value written there */
 	u32 sets;	/* number of RGB sets */
 	u32 r[MDNIE_GAIN_SETS_MAX];
 	u32 g[MDNIE_GAIN_SETS_MAX];

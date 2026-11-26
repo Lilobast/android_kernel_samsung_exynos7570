@@ -463,14 +463,15 @@ static struct mdnie_table main_table[SCENARIO_MAX][MODE_MAX] = {
 #undef MDNIE_SET
 
 /*
- * C8h (seq index 2): byte 1 enables the block, then one 18-byte digital gamma block per channel
- * (R, G, B), each with three points (0xFC = unity). The stock eBook preset (FC E7 48 in every block)
- * is a neutral curve, not a tint; scaling a whole block scales that channel.
+ * C8h (seq index 2): one 18-byte digital gamma block per channel (R, G, B), each with three points
+ * (0xFC = unity); scaling a whole block scales that channel. Byte 1 stays as in the table (0): set to 1
+ * (as the stock eBook preset does) it weakens the per-channel gain (panel test on a white screen).
  */
 static struct mdnie_gain_info gain_info = {
 	.index = 2,
 	.reg = 0xC8,
 	.en = 1,
+	.en_val = 0,
 	.sets = 3,
 	.r = {6, 12, 18},
 	.g = {24, 30, 36},

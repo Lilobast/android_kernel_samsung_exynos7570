@@ -50,6 +50,9 @@ static int samsung_dmadev_config(unsigned long ch,
 	struct dma_chan *chan = (struct dma_chan *)ch;
 	struct dma_slave_config slave_config;
 
+	if (!chan)	/* J3: never deref a failed channel request */
+		return -ENODEV;
+
 	if (param->direction == DMA_DEV_TO_MEM) {
 		memset(&slave_config, 0, sizeof(struct dma_slave_config));
 		slave_config.direction = param->direction;

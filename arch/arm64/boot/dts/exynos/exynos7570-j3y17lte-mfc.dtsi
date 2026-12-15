@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: GPL-2.0
+/* J3 MFC (video codec): stock exynos7570-rev01.dtsi mfc0 (samsung,mfc-v6 ip_ver 17 = MFC 7J_2, v10 family) on the
+ * mainline s5p-mfc v10 variant, without its sysmmu (left in bypass). Power domain from exynos7570-pm-domains.dtsi. */
+&{/reserved-memory} {
+	mfc_cma: mfc_cma {
+		compatible = "shared-dma-pool";
+		reusable;
+		size = <0x4000000>;		/* 64 MB: firmware, contexts, 720p/1080p decode buffers */
+		alignment = <0x0 0x400000>;
+	};
+};
+
+/ {
+	pd_mfcmscl: pd-mfcmscl@11C84060 {
+		compatible = "samsung,exynos-pd";
+		reg = <0x0 0x11C84060 0x20>;
+		cal_id = <0xB1380008>;
+		#power-domain-cells = <0>;
+		status = "okay";
+	};
+
+	mfc: codec@12C30000 {
+		compatible = "samsung,mfc-v10";
+		reg = <0x0 0x12C30000 0x10000>;
+		interrupts = <0 354 4>;
+		clocks = <&clock 612>;		/* gate_mfc */
+		clock-names = "mfc";
+		power-domains = <&pd_mfcmscl>;
+		memory-region = <&mfc_cma>;
+		status = "okay";
+	};
+};

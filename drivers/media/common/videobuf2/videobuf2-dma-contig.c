@@ -709,19 +709,52 @@ static void *vb2_dc_attach_dmabuf(struct device *dev, struct dma_buf *dbuf,
 /*       DMA CONTIG exported functions       */
 /*********************************************/
 
+/* J3: Samsung vb2_mem_ops signatures (memflags/size), as in videobuf2-dma-sg.c */
+static void *vb2_dc_alloc_sec(struct device *dev, unsigned long attrs, unsigned long size,
+			      enum dma_data_direction dma_dir, gfp_t gfp_flags, int memflags)
+{
+	return vb2_dc_alloc(dev, attrs, size, dma_dir, gfp_flags);
+}
+
+static void *vb2_dc_get_userptr_sec(struct device *dev, unsigned long vaddr, unsigned long size,
+				    enum dma_data_direction dma_dir, int memflags)
+{
+	return vb2_dc_get_userptr(dev, vaddr, size, dma_dir);
+}
+
+static void vb2_dc_prepare_sec(void *buf_priv, size_t size, int memflags)
+{
+	vb2_dc_prepare(buf_priv);
+}
+
+static void vb2_dc_finish_sec(void *buf_priv, size_t size, int memflags)
+{
+	vb2_dc_finish(buf_priv);
+}
+
+static int vb2_dc_map_dmabuf_sec(void *mem_priv, size_t size, int memflags)
+{
+	return vb2_dc_map_dmabuf(mem_priv);
+}
+
+static void vb2_dc_unmap_dmabuf_sec(void *mem_priv, size_t size)
+{
+	vb2_dc_unmap_dmabuf(mem_priv);
+}
+
 const struct vb2_mem_ops vb2_dma_contig_memops = {
-	.alloc		= vb2_dc_alloc,
+	.alloc		= vb2_dc_alloc_sec,
 	.put		= vb2_dc_put,
 	.get_dmabuf	= vb2_dc_get_dmabuf,
 	.cookie		= vb2_dc_cookie,
 	.vaddr		= vb2_dc_vaddr,
 	.mmap		= vb2_dc_mmap,
-	.get_userptr	= vb2_dc_get_userptr,
+	.get_userptr	= vb2_dc_get_userptr_sec,
 	.put_userptr	= vb2_dc_put_userptr,
-	.prepare	= vb2_dc_prepare,
-	.finish		= vb2_dc_finish,
-	.map_dmabuf	= vb2_dc_map_dmabuf,
-	.unmap_dmabuf	= vb2_dc_unmap_dmabuf,
+	.prepare	= vb2_dc_prepare_sec,
+	.finish		= vb2_dc_finish_sec,
+	.map_dmabuf	= vb2_dc_map_dmabuf_sec,
+	.unmap_dmabuf	= vb2_dc_unmap_dmabuf_sec,
 	.attach_dmabuf	= vb2_dc_attach_dmabuf,
 	.detach_dmabuf	= vb2_dc_detach_dmabuf,
 	.num_users	= vb2_dc_num_users,

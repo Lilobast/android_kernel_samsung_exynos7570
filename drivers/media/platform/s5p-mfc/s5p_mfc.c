@@ -1180,6 +1180,11 @@ static int s5p_mfc_configure_common_memory(struct s5p_mfc_dev *mfc_dev)
 	unsigned long mem_size = SZ_4M;
 	unsigned int bitmap_size;
 
+	/* J3: a DT memory-region (dedicated CMA pool) backs this device's coherent/vb2 allocations */
+	if (of_property_read_bool(dev->of_node, "memory-region") && !dev->cma_area &&
+	    of_reserved_mem_device_init(dev))
+		dev_warn(dev, "memory-region not usable, falling back to the global CMA pool\n");
+
 	if (IS_ENABLED(CONFIG_DMA_CMA) || exynos_is_iommu_available(dev))
 		mem_size = SZ_8M;
 
@@ -1643,6 +1648,8 @@ static struct s5p_mfc_variant mfc_drvdata_v10 = {
 	.port_num       = MFC_NUM_PORTS_V10,
 	.buf_size       = &buf_size_v10,
 	.fw_name[0]     = "s5p-mfc-v10.fw",
+	.clk_names	= {"mfc"},	/* J3: gate_mfcmscl_mfc */
+	.num_clocks	= 1,
 };
 
 static const struct of_device_id exynos_mfc_match[] = {

@@ -93,8 +93,7 @@ static struct mdnie_table *mdnie_gain_table(struct mdnie_info *mdnie, struct mdn
 	mdnie->gain_table.seq[gi->index].cmd = mdnie->gain_buffer;
 	buf = mdnie->gain_buffer;
 
-	if (gi->en)
-		buf[gi->en] = gi->en_val;
+	buf[gi->en] = 1;
 	for (c = 0; c < 3; c++)
 		for (i = 0; i < gi->sets; i++)
 			buf[off[c][i]] = (mdnie_t)(buf[off[c][i]] * mdnie->gain[c] / 255);

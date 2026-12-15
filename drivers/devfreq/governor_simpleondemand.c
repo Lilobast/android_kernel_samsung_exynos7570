@@ -37,6 +37,14 @@ static int devfreq_simple_ondemand_notifier(struct notifier_block *nb, unsigned 
 #define DFSO_UPTHRESHOLD	(90)
 #define DFSO_DOWNDIFFERENCTIAL	(5)
 #define DFSO_WEIGHT		(100)
+/* J3: thresholds for devices without data (Panfrost GPU) */
+static unsigned int j3_gpu_up = 8;
+module_param(j3_gpu_up, uint, 0644);
+MODULE_PARM_DESC(j3_gpu_up, "J3 GPU: busy % above which the max OPP is used");
+static unsigned int j3_gpu_down = 5;
+module_param(j3_gpu_down, uint, 0644);
+MODULE_PARM_DESC(j3_gpu_down, "J3 GPU: hysteresis %");
+
 static int devfreq_simple_ondemand_func(struct devfreq *df,
 					unsigned long *freq)
 {
@@ -51,9 +59,9 @@ static int devfreq_simple_ondemand_func(struct devfreq *df,
 	unsigned long min = (df->min_freq) ? df->min_freq : 0;
 	unsigned long pm_qos_min = 0;
 
-	if (!data) {	/* J3: Panfrost (no PM QoS data) */
-		dfso_upthreshold = 50;
-		dfso_downdifferential = 10;
+	if (!data) {	/* J3: Panfrost (no PM QoS data): live-tunable, see j3_gpu_up/j3_gpu_down */
+		dfso_upthreshold = j3_gpu_up;
+		dfso_downdifferential = j3_gpu_down;
 	}
 
 	if (data && !df->disabled_pm_qos) {

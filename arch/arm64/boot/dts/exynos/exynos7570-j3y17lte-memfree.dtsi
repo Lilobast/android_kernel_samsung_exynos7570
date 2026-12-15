@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * J3: give the secure-video carve-outs back to Linux (+72 MB RAM). Stock 3.18 declared video_frame and
+ * video_scaler "reusable" (normal pages lived there; the secure world only protected them on demand through
+ * SMC_DRM_SECBUF_PROT during DRM playback), and this ROM has no protected-content path.
+ * video_stream (not reusable in stock) stays reserved.
+ */
+/ {
+	reserved-memory {
+		/delete-node/ video_frame@79c00000;
+		/delete-node/ video_scaler@71200000;
+	};
+};

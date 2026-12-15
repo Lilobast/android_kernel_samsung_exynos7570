@@ -1587,9 +1587,7 @@ int mxman_open(struct mxman *mxman)
 		if (r)
 			return r;
 
-		/* On retries, restore USBPLL owner as WLBT */
-		if (try > 0 && mif->mif_restart)
-			mif->mif_restart(mif);
+		/* J3: never hand USBPLL to WLBT here: only the clk20mhz service does, after the f/w booted */
 
 		/* Check the h/w and f/w versions are compatible */
 		r = mxman_hw_ver_check(mxman);

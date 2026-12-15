@@ -932,6 +932,15 @@ static int s2mpu06_fg_get_property(struct power_supply *psy,
 
 			if (s2mpu06_fg_check_frozen(fuelgauge) && val->intval > J3_FG_FROZEN_CAP * 10)
 				val->intval = J3_FG_FROZEN_CAP * 10;
+			/* J3: the averaged cell voltage overrides a SOC it contradicts, so Android powers off cleanly
+			 * instead of browning out (< 3400 mV: at most 1 %, < 3300 mV: 0 %) */
+			{
+				int avg = s2mpu06_get_avgvbat(fuelgauge);
+				if (avg > 2500 && avg < 3300)
+					val->intval = 0;
+				else if (avg > 2500 && avg < 3400 && val->intval > 10)
+					val->intval = 10;
+			}
 			fuelgauge->raw_capacity = val->intval;
 			/* get only integer part */
 			val->intval /= 10;

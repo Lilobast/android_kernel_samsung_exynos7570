@@ -346,6 +346,59 @@ static void __init j3_usbpll_enable(void)
  */
 int dwc3_exynos_vbus_event(struct device *dev, bool vbus_active);
 
+/* J3 vbus-follow: see work/phase5/vbus-follow.py */
+#include <linux/muic/common/muic.h>
+#include <linux/muic/common/muic_notifier.h>
+static bool j3_vbus_follow = true;
+module_param_named(vbus_follow, j3_vbus_follow, bool, 0644);
+static int j3_cable = -1;	/* -1 unknown, 0 detached, 1 attached (last MUIC state) */
+module_param_named(cable, j3_cable, int, 0444);
+static struct notifier_block j3_muic_nb;
+
+static void j3_vbus_set(bool on)
+{
+	struct device_node *np = of_find_compatible_node(NULL, NULL, "samsung,exynos-dwusb");
+	struct platform_device *pdev = np ? of_find_device_by_node(np) : NULL;
+
+	if (pdev)
+		dwc3_exynos_vbus_event(&pdev->dev, on);
+	pr_info("j3-bringup: vbus-follow: VBUS %s\n", on ? "on" : "off");
+	of_node_put(np);
+}
+
+static void j3_vbus_work_fn(struct work_struct *w)
+{
+	if (!j3_vbus_follow || j3_cable < 0)
+		return;
+	j3_vbus_set(j3_cable == 1);
+}
+static DECLARE_DELAYED_WORK(j3_vbus_work, j3_vbus_work_fn);
+
+static int j3_muic_notify(struct notifier_block *nb, unsigned long cmd, void *data)
+{
+	muic_attached_dev_t dev = data ? *(muic_attached_dev_t *)data : ATTACHED_DEV_NONE_MUIC;
+
+	if (cmd == MUIC_NOTIFY_CMD_ATTACH || cmd == MUIC_NOTIFY_CMD_LOGICALLY_ATTACH) {
+		j3_cable = 1;
+		mod_delayed_work(system_wq, &j3_vbus_work, 0);
+	} else if (cmd == MUIC_NOTIFY_CMD_DETACH || cmd == MUIC_NOTIFY_CMD_LOGICALLY_DETACH) {
+		j3_cable = 0;
+		/* debounce: a re-attach within 1 s cancels the off */
+		mod_delayed_work(system_wq, &j3_vbus_work, HZ);
+	}
+	pr_info("j3-bringup: vbus-follow: muic cmd %lu dev %d\n", cmd, (int)dev);
+	return 0;
+}
+
+/* 20 s after boot: if no cable, undo the boot kick (it holds the dwc3-otg wakelock = no suspend) */
+static void j3_vbus_boot_fn(struct work_struct *w)
+{
+	pr_info("j3-bringup: vbus-follow: boot check, cable %d\n", j3_cable);
+	if (j3_vbus_follow && j3_cable == 0)
+		mod_delayed_work(system_wq, &j3_vbus_work, 0);
+}
+static DECLARE_DELAYED_WORK(j3_vbus_boot, j3_vbus_boot_fn);
+
 static void j3_usb_kick_fn(struct work_struct *w)
 {
 	struct device_node *np = of_find_compatible_node(NULL, NULL, "samsung,exynos-dwusb");
@@ -365,7 +418,7 @@ static void j3_usb_replug_fn(struct work_struct *w)
 	struct device_node *np = of_find_compatible_node(NULL, NULL, "samsung,exynos-dwusb");
 	struct platform_device *pdev = np ? of_find_device_by_node(np) : NULL;
 
-	if (pdev) {
+	if (pdev && !(j3_vbus_follow && j3_cable == 0)) {
 		dwc3_exynos_vbus_event(&pdev->dev, false);
 		msleep(500);
 		dwc3_exynos_vbus_event(&pdev->dev, true);
@@ -416,8 +469,11 @@ static void j3_dump_clocks(void)
 static int __init j3_usb_kick_init(void)
 {
 	j3_dump_clocks();
-	if (IS_ENABLED(CONFIG_USB_DWC3_EXYNOS))
+	if (IS_ENABLED(CONFIG_USB_DWC3_EXYNOS)) {
 		schedule_delayed_work(&j3_usb_kick, 2 * HZ);
+		muic_notifier_register(&j3_muic_nb, j3_muic_notify, MUIC_NOTIFY_DEV_USB);
+		schedule_delayed_work(&j3_vbus_boot, 20 * HZ);
+	}
 	return 0;
 }
 late_initcall_sync(j3_usb_kick_init);

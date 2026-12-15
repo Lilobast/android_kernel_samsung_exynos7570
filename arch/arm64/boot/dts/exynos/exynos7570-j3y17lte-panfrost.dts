@@ -69,3 +69,6 @@
 	};
 };
 #include "exynos7570-j3y17lte-ramoops.dtsi"
+#include "exynos7570-j3y17lte-flash.dtsi"
+#include "exynos7570-j3y17lte-mfc.dtsi"
+#include "exynos7570-j3y17lte-memfree.dtsi"

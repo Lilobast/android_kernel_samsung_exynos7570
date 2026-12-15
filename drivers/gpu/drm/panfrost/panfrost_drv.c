@@ -99,7 +99,8 @@ static int panfrost_ioctl_create_bo(struct drm_device *dev, void *data,
 
 	mapping = panfrost_gem_mapping_get(bo, priv);
 	if (!mapping) {
-		drm_gem_object_put_unlocked(&bo->base.base);
+		/* J3: the handle owns the only ref; drop the handle, not the ref */
+		drm_gem_handle_delete(file, args->handle);
 		return -EINVAL;
 	}
 

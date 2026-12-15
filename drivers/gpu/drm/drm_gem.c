@@ -613,6 +613,10 @@ void drm_gem_put_pages(struct drm_gem_object *obj, struct page **pages,
 	npages = obj->size >> PAGE_SHIFT;
 
 	for (i = 0; i < npages; i++) {
+		/* J3: heap BOs (panfrost) are sparsely populated */
+		if (!pages[i])
+			continue;
+
 		if (dirty)
 			set_page_dirty(pages[i]);
 

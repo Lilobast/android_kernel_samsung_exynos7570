@@ -529,9 +529,18 @@ out:
 err_map:
 	sg_free_table(sgt);
 err_pages:
-	drm_gem_shmem_put_pages(&bo->base);
+	/* J3: release only this chunk; other chunks may be mapped in the GPU MMU */
+	mutex_lock(&bo->base.pages_lock);
+	for (i = page_offset; i < page_offset + NUM_FAULT_PAGES; i++) {
+		if (pages[i]) {
+			put_page(pages[i]);
+			pages[i] = NULL;
+		}
+	}
+	mutex_unlock(&bo->base.pages_lock);
 err_bo:
-	drm_gem_object_put_unlocked(&bo->base.base);
+	/* J3: addr_to_mapping() took a mapping ref, not a BO ref */
+	panfrost_gem_mapping_put(bomapping);
 	return ret;
 }
 

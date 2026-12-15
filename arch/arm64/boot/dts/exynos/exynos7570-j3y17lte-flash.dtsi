@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-2.0
+/* J3 FRONT flash LED (was mislabelled rear): KTD2692, ExpressWire control on gpf3-3 (stock leds_ktd2692 flash_control = <&gpf3 3 0x1>).
+ * Currents as the mainline binding example (RSET-scaled); stock used movie step 9/16 and flash 16/16, 1049 ms. */
+/ {
+	flash_led: ktd2692 {
+		compatible = "kinetic,ktd2692";
+		ctrl-gpios = <&gpf3 3 GPIO_ACTIVE_HIGH>;
+
+		flash-led {
+			label = "flash-front";
+			led-max-microamp = <300000>;
+			flash-max-microamp = <1500000>;
+			flash-max-timeout-us = <1049000>;
+		};
+	};
+};
+
+/* J3 REAR flash LED: S2MPU06 PMIC flash block, torch only (stock fimc_is_flash@06, sensor-flash-i2c) */
+&speedy {
+	s2mpu06_torch: torch@06 {
+		compatible = "samsung,s2mpu06-torch";
+		reg = <0x06>;
+		i2c-speedy-address;
+		label = "flash";
+	};
+};

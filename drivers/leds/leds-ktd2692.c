@@ -276,7 +276,7 @@ static int ktd2692_parse_dt(struct ktd2692_context *led, struct device *dev,
 		return ret;
 	}
 
-	led->aux_gpio = devm_gpiod_get(dev, "aux", GPIOD_ASIS);
+	led->aux_gpio = devm_gpiod_get_optional(dev, "aux", GPIOD_ASIS);	/* J3: no aux line */
 	ret = PTR_ERR_OR_ZERO(led->aux_gpio);
 	if (ret) {
 		dev_err(dev, "cannot get aux-gpios %d\n", ret);

@@ -227,6 +227,8 @@ static int dma_hw_params(struct snd_pcm_substream *substream,
 	/* this may get called several times by oss emulation
 	 * with different params -HW */
 	if (prtd->params == NULL) {
+		unsigned long ch;
+
 		/* prepare DMA */
 		prtd->params = dma;
 
@@ -251,19 +253,30 @@ static int dma_hw_params(struct snd_pcm_substream *substream,
 		config.fifo = prtd->params->dma_addr;
 		if (prtd->params->compr_dma) {
 			pr_info("%s: %d\n", __func__, __LINE__);
-			prtd->params->ch = prtd->params->ops->request(
+			ch = prtd->params->ops->request(
 				prtd->params->channel, &req,
 				prtd->params->sec_dma_dev,
 				prtd->params->ch_name);
 		} else {
 			pr_info("%s: %d\n", __func__, __LINE__);
-			prtd->params->ch = prtd->params->ops->request(
+			ch = prtd->params->ops->request(
 				prtd->params->channel, &req, rtd->cpu_dai->dev,
 				prtd->params->ch_name);
 		}
 		pr_info("dma_request: ch %d, req %p, dev %p, ch_name [%s]\n",
 			prtd->params->channel, &req, rtd->cpu_dai->dev,
 			prtd->params->ch_name);
+		if (!ch) {
+			/* The channel is owned by another stream (the EAX mixer
+			 * renders to the same I2S and shares these DMA params):
+			 * fail the open, and leave the shared channel handle of
+			 * the owner alone instead of overwriting it with NULL. */
+			pr_err("%s: %s DMA channel busy\n", __func__,
+				prtd->params->ch_name);
+			prtd->params = NULL;
+			return -EBUSY;
+		}
+		prtd->params->ch = ch;
 		prtd->params->ops->config(prtd->params->ch, &config);
 	}
 

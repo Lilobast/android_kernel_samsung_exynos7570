@@ -1744,6 +1744,14 @@ static int s610_radio_add_new_custom(struct s610_radio *radio,
 		return -EINTR;
 	}
 
+	/*
+	 * The control core skips s_ctrl for volatile controls unless they are
+	 * also execute-on-write, which would drop every write after open
+	 * (RDS on/off, band, spacing...).
+	 */
+	if (flag & V4L2_CTRL_FLAG_VOLATILE)
+		flag |= V4L2_CTRL_FLAG_EXECUTE_ON_WRITE;
+
 	if (flag && (ctrl != NULL))
 		ctrl->flags |= flag;
 

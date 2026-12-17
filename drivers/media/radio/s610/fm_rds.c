@@ -154,7 +154,7 @@ void fm_rds_write_data(struct s610_radio *radio,
 	u16 usage;
 
 	if (ringbuf_is_full(&radio->rds_rb)) {
-		dev_info(radio->dev, "%s():>>>RB full! H[%ld]T[%ld]",
+		RDSEBUG(radio, "%s():>>>RB full! H[%ld]T[%ld]",
 			__func__,
 			(unsigned long) (radio->rds_rb.head - radio->rds_rb.buf),
 			(unsigned long) (radio->rds_rb.tail - radio->rds_rb.buf));
@@ -171,7 +171,7 @@ void fm_rds_write_data(struct s610_radio *radio,
 
 	if (!ringbuf_memcpy_into(&radio->rds_rb, buf_ptr, HOST_RDS_BLOCK_SIZE)) {
 		usage = ringbuf_bytes_used(&radio->rds_rb);
-		dev_info(radio->dev,
+		RDSEBUG(radio,
 			"%s():>>>RB memcpy into fail! usage:%04d",
 			__func__, ringbuf_bytes_used(&radio->rds_rb));
 		if (!usage)
@@ -196,7 +196,7 @@ skip_into_buf:
 
 			if (!(radio->rds_n_count%200)) {
 				fm_update_rssi_work(radio);
-				dev_info(radio->dev,
+				RDSEBUG(radio,
 					">>>[FM] RSSI[%03d] NCOUNT[%08d] FIFO_ERR[%08d] USAGE[%04d] SYNCLOSS[%08d]",
 					radio->low->fm_state.rssi, radio->rds_n_count, radio->rds_fifo_err_cnt,
 					usage, radio->rds_sync_loss_cnt);
@@ -261,7 +261,7 @@ void fm_rds_write_data(struct s610_radio *radio, u16 rds_data,
 
 			if (!(radio->rds_n_count%200)) {
 				fm_update_rssi_work(radio);
-				dev_info(radio->dev,
+				RDSEBUG(radio,
 					">>>[FM] RSSI[%03d] NCOUNT[%08d] FIFO_ERR[%08d] USAGE[%04d] SYNCLOSS[%08d]",
 					radio->low->fm_state.rssi, radio->rds_n_count, radio->rds_fifo_err_cnt,
 					usage, radio->rds_sync_loss_cnt);
@@ -281,7 +281,7 @@ void fm_rds_write_data_remove(struct s610_radio *radio,
 	ringbuf_memcpy_remove(&radio->rds_rb,
 		(int)removeblock*HOST_RDS_BLOCK_SIZE);
 	cur_head = (unsigned long) radio->rds_rb.head;
-	dev_info(radio->dev, ">>> pre-head :%08lX, cur-head :%08lX\n",
+	RDSEBUG(radio, ">>> pre-head :%08lX, cur-head :%08lX\n",
 		pre_head, cur_head);
 }
 #else
@@ -314,7 +314,7 @@ int fm_read_rds_data(struct s610_radio *radio, u8 *buffer, int size,
 	u16 rsize = size;
 
 	if (ringbuf_is_empty(&radio->rds_rb)) {
-		dev_info(radio->dev,
+		RDSEBUG(radio,
 			"%s():>>>RB empty!! H[%04ld]T[%04ld]",
 			__func__,
 			(unsigned long) (radio->rds_rb.head - radio->rds_rb.buf),
@@ -324,7 +324,7 @@ int fm_read_rds_data(struct s610_radio *radio, u8 *buffer, int size,
 	}
 	radio->rb_used = ringbuf_bytes_used(&radio->rds_rb);
 	if (!ringbuf_memcpy_from(buffer, &radio->rds_rb, rsize)) {
-		dev_info(radio->dev,
+		RDSEBUG(radio,
 			"%s():>>>RB memcpy from fail! H[%04ld]T[%04ld]",
 			__func__,
 			(unsigned long) (radio->rds_rb.head - radio->rds_rb.buf),
@@ -1187,12 +1187,12 @@ void fm_rds_write_data_pi(struct s610_radio *radio,
 
 #ifdef USE_RINGBUFF_API
 	if (ringbuf_bytes_free(&radio->rds_rb) < RDS_MEM_MAX_THRESH_PARSER)	{
-		dev_info(radio->dev, ">>> ringbuff not free, wait..");
+		RDSEBUG(radio, ">>> ringbuff not free, wait..");
 		/*ringbuf_reset(&radio->rds_rb);*/
 		return;
 	}
 #else
-	dev_info(radio->dev, ">>> ringbuff API not used, fail..");
+	RDSEBUG(radio, ">>> ringbuff API not used, fail..");
 	return;
 #endif /* USE_RINGBUFF_API */
 
@@ -1284,7 +1284,7 @@ void fm_rds_write_data_pi(struct s610_radio *radio,
 		if (!pi->rds_event && total_size) {
 			if (!ringbuf_memcpy_into(&radio->rds_rb, buf_ptr, total_size)) {
 				usage = ringbuf_bytes_used(&radio->rds_rb);
-				dev_info(radio->dev,
+				RDSEBUG(radio,
 					"%s():>>>RB memcpy into fail! usage:%04d",
 					__func__, ringbuf_bytes_used(&radio->rds_rb));
 				if (!usage)
@@ -1303,7 +1303,7 @@ void fm_rds_write_data_pi(struct s610_radio *radio,
 
 			if (!(radio->rds_n_count%200)) {
 				fm_update_rssi_work(radio);
-				dev_info(radio->dev,
+				RDSEBUG(radio,
 					">>>[FM] RSSI[%03d] NCOUNT[%08d] FIFO_ERR[%08d] USAGE[%04d] SYNCLOSS[%08d]",
 					radio->low->fm_state.rssi, radio->rds_n_count, radio->rds_fifo_err_cnt,
 					usage, radio->rds_sync_loss_cnt);
@@ -1404,14 +1404,14 @@ void fm_process_rds_data(struct s610_radio *radio)
 	static struct fm_decoded_data decoded[BLK_LEN][RDS_NUM_BLOCK_TYPES - 1][RDS_NUM_BLOCK_TYPES - 1];
 	u32 fifo_status;
 
-	fifo_status = fmspeedy_get_reg_int(0xFFF398);
+	fifo_status = fmspeedy_get_reg(0xFFF398);
 	avail_blocks = (((fifo_status >> 8) & 0x3F));
 	RDSEBUG(radio, "%s(): avail_blocks:%d fifo_status[%08X]", __func__, avail_blocks, fifo_status);
 
 	while (avail_blocks) {
 		/* Fetch the RDS raw data. */
 		if (fetch_data) {
-			fifo_data = fmspeedy_get_reg_int(0xFFF3C0);
+			fifo_data = fmspeedy_get_reg(0xFFF3C0);
 			put_bit_to_byte(fifo + 32 * ((idx++) % 5), fifo_data);
 			avail_blocks--;
 		}
@@ -1432,7 +1432,7 @@ void fm_process_rds_data(struct s610_radio *radio)
 
 		case RDS_STATE_HAVE_DATA:
 			if (idx < 5) {
-				fifo_data = fmspeedy_get_reg_int(0xFFF3C0);
+				fifo_data = fmspeedy_get_reg(0xFFF3C0);
 				put_bit_to_byte(fifo + 32 * ((idx++) % 5), fifo_data);
 				avail_blocks--;
 

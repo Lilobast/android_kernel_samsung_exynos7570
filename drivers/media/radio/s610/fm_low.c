@@ -874,13 +874,16 @@ void s610_rds_work(struct work_struct *work)
 	radio = container_of(work, struct s610_radio, work);
 
 	if (radio->rds_flag == FM_RDS_ENABLE) {
-		spin_lock_irq(&radio->slock);
-
-		fm_update_rssi_work(radio);
+		/*
+		 * No radio->slock around the whole run, which kept interrupts off
+		 * for up to 5 ms every 0.3 s while RDS is on: each register access
+		 * takes the lock on its own.
+		 */
+		fm_update_rssi(radio);
 		RDSEBUG(radio, ">>> RDS Current RSSI and VALID TH: [%02d][%02d]",
 				radio->low->fm_state.rssi, RDS_VALID_THRESHOLD);
 
-		fifo_status = fmspeedy_get_reg_int(0xFFF398);
+		fifo_status = fmspeedy_get_reg(0xFFF398);
 		if (fifo_status & 0x02)
 			dev_err(radio->dev, ">>>>> RDS FIFO FULL restart RDS!!");
 
@@ -890,8 +893,6 @@ void s610_rds_work(struct work_struct *work)
 				__func__, rds_count, fifo_status);
 			fm_process_rds_data(radio);
 		}
-
-		spin_unlock_irq(&radio->slock);
 	}
 }
 #endif	/*ENABLE_RDS_WORK_QUEUE*/

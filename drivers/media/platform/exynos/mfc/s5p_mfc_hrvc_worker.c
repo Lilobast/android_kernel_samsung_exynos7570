@@ -18,6 +18,8 @@
 #include <asm/cacheflush.h>
 #include <asm/tlbflush.h>
 #include <linux/firmware.h>
+#include <linux/init.h>
+#include <linux/string.h>
 #include <linux/exynos_ion.h>
 #include <linux/memblock.h>
 #include <linux/of.h>
@@ -40,6 +42,8 @@ typedef unsigned int (*fw_entry_fn)(unsigned int mode, unsigned long int shared_
 
 #define MFC_LIBFW_NAME	"mfc_fw.bin"
 #define MFC_LDFW_NAME	"mfc_ldfw.bin"
+/* Same firmware signed with the SM-J330G key: that bootloader rejects the J330F/FN file */
+#define MFC_LDFW_NAME_J330G	"mfc_ldfw_j330g.bin"
 
 static struct kthread_worker hrvc_worker;
 static struct kthread_work work_normal_cmd;
@@ -252,6 +256,18 @@ void hrvc_libfw_on(void)
 }
 
 #ifdef CONFIG_EXYNOS_CONTENT_PATH_PROTECTION
+static int hrvc_request_ldfw(const struct firmware **fw, struct device *dev)
+{
+	/* The bootloader version names the model, e.g. J330GDXS3CUD1 */
+	if (strstr(saved_command_line, "androidboot.bootloader=J330G")) {
+		if (!request_firmware(fw, MFC_LDFW_NAME_J330G, dev))
+			return 0;
+		mfc_err("%s is missing, trying %s\n", MFC_LDFW_NAME_J330G,
+			MFC_LDFW_NAME);
+	}
+	return request_firmware(fw, MFC_LDFW_NAME, dev);
+}
+
 int hrvc_load_ldfw(void)
 {
 	static int ret = 0;
@@ -271,8 +287,8 @@ int hrvc_load_ldfw(void)
 		return 0;
 	}
 
-	ret = request_firmware((const struct firmware **)&fw_blob,
-		MFC_LDFW_NAME, dev->v4l2_dev.dev);
+	ret = hrvc_request_ldfw((const struct firmware **)&fw_blob,
+		dev->v4l2_dev.dev);
 
 	if (ret != 0) {
 		mfc_err("LD Firmware is not present in the /lib/firmware directory"\

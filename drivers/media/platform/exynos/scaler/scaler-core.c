@@ -3910,7 +3910,7 @@ static int sc_probe(struct platform_device *pdev)
 
 	pm_runtime_enable(&pdev->dev);
 
-	sc->fence_wq = create_singlethread_workqueue("scaler_fence_work");
+	sc->fence_wq = alloc_ordered_workqueue("scaler_fence_work", WQ_HIGHPRI | WQ_MEM_RECLAIM);
 	if (!sc->fence_wq) {
 		dev_err(&pdev->dev, "Failed to create workqueue for fence\n");
 		ret = -ENOMEM;

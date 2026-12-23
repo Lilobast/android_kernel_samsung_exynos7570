@@ -912,7 +912,7 @@ void gpu_pm_metrics_init(void *dev)
 	KBASE_DEBUG_ASSERT(platform != NULL);
 
 	INIT_DELAYED_WORK(&kbdev->pm.backend.metrics.work, dvfs_callback);
-	platform->dvfs_wq = create_workqueue("g3d_dvfs");
+	platform->dvfs_wq = alloc_workqueue("g3d_dvfs", WQ_HIGHPRI | WQ_MEM_RECLAIM, 1);
 	platform->delayed_work = &kbdev->pm.backend.metrics.work;
 
 	queue_delayed_work_on(0, platform->dvfs_wq,

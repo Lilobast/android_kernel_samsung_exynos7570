@@ -1722,13 +1722,13 @@ static int slsi_gscan_set_significant_change(struct wiphy *wiphy,
 						SLSI_DBG3(sdev, SLSI_GSCAN, "\tbssid %pM\n", bss_param_ptr->bssid);
 						break;
 					case GSCAN_ATTRIBUTE_RSSI_HIGH:
-						if (slsi_util_nla_get_s8(inner, &val));
+						if (slsi_util_nla_get_s8(inner, &val))
 							return -EINVAL;
 						bss_param_ptr->high = val;
 						SLSI_DBG3(sdev, SLSI_GSCAN, "\thigh %d\n", bss_param_ptr->high);
 						break;
 					case GSCAN_ATTRIBUTE_RSSI_LOW:
-						if (slsi_util_nla_get_s8(inner, &val));
+						if (slsi_util_nla_get_s8(inner, &val))
 							return -EINVAL;
 						bss_param_ptr->low = val;
 						SLSI_DBG3(sdev, SLSI_GSCAN, "\tlow %d\n", bss_param_ptr->low);

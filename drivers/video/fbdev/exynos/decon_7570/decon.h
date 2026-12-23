@@ -18,6 +18,7 @@
 #include <linux/interrupt.h>
 #include <linux/wait.h>
 #include <linux/kthread.h>
+#include <linux/sched.h>
 #include <linux/pm_qos.h>
 #include <linux/delay.h>
 #include <linux/seq_file.h>
@@ -55,6 +56,9 @@ extern int decon_log_level;
 #define MAX_DECON_PADS		4
 
 #define MAX_BUF_PLANE_CNT	3
+
+/* SCHED_FIFO priority of the vsync and update threads (as in Samsung's later DECON drivers) */
+#define DECON_THREAD_PRIO	20
 #define DECON_ENTER_LPD_CNT	3
 #define MIN_BLK_MODE_WIDTH	144
 #define MIN_BLK_MODE_HEIGHT	10

@@ -3540,6 +3540,12 @@ static int decon_probe(struct platform_device *pdev)
 		decon_err("failed to run update_regs thread\n");
 		goto fail_output_lock;
 	}
+	/*
+	 * Every frame goes through this thread: at normal priority a busy CPU
+	 * (video decoding, app start) delays it past the vsync.
+	 */
+	sched_setscheduler_nocheck(decon->update_regs_thread, SCHED_FIFO,
+			&(struct sched_param){ .sched_priority = DECON_THREAD_PRIO });
 	init_kthread_work(&decon->update_regs_work, decon_update_regs_handler);
 
 	ret = decon_int_set_lcd_config(decon);

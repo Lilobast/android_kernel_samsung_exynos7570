@@ -915,10 +915,13 @@ int decon_int_create_vsync_thread(struct decon_device *decon)
 
 	decon->vsync_info.thread = kthread_run(decon_wait_for_vsync_thread,
 			decon, "s3c-fb-vsync");
-	if (decon->vsync_info.thread == ERR_PTR(-ENOMEM)) {
+	if (IS_ERR(decon->vsync_info.thread)) {
 		decon_err("failed to run vsync thread\n");
 		decon->vsync_info.thread = NULL;
+		return ret;
 	}
+	sched_setscheduler_nocheck(decon->vsync_info.thread, SCHED_FIFO,
+			&(struct sched_param){ .sched_priority = DECON_THREAD_PRIO });
 
 	return ret;
 }

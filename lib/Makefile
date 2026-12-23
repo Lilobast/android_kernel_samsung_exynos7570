@@ -208,3 +208,6 @@ quiet_cmd_build_OID_registry = GEN     $@
 clean-files	+= oid_registry_data.c
 
 obj-$(CONFIG_UCS2_STRING) += ucs2_string.o
+
+# Hot core code at -O2; the rest of the kernel stays at -Os (CONFIG_CC_OPTIMIZE_FOR_SIZE)
+subdir-ccflags-y += -O2

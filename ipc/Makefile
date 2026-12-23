@@ -10,3 +10,5 @@ obj-$(CONFIG_POSIX_MQUEUE) += mqueue.o msgutil.o $(obj_mq-y)
 obj-$(CONFIG_IPC_NS) += namespace.o
 obj-$(CONFIG_POSIX_MQUEUE_SYSCTL) += mq_sysctl.o
 
+# Hot core code at -O2; the rest of the kernel stays at -Os (CONFIG_CC_OPTIMIZE_FOR_SIZE)
+subdir-ccflags-y += -O2

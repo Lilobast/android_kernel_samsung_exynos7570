@@ -43,3 +43,6 @@ obj-y					+= $(arm64-obj-y) vdso/
 obj-m					+= $(arm64-obj-m)
 head-y					:= head.o
 extra-y					:= $(head-y) vmlinux.lds
+
+# Hot core code at -O2; the rest of the kernel stays at -Os (CONFIG_CC_OPTIMIZE_FOR_SIZE)
+subdir-ccflags-y += -O2

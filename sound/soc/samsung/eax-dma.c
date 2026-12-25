@@ -968,6 +968,7 @@ static void eax_mixer_prepare(void)
 
 			list_for_each_entry(bi, &buf_list, node) {
 				if (bi->prtd && bi->prtd->running) {
+					upcm_l = upcm_r = 0;
 					eax_dma_xfer(bi->prtd, NULL, NULL,
 							&upcm_l, &upcm_r);
 					umix_l += upcm_l;
@@ -1000,6 +1001,7 @@ static void eax_mixer_prepare(void)
 
 			list_for_each_entry(bi, &buf_list, node) {
 				if (bi->prtd && bi->prtd->running) {
+					npcm_l = npcm_r = 0;
 					eax_dma_xfer(bi->prtd, &npcm_l, &npcm_r,
 							NULL, NULL);
 					nmix_l += npcm_l;

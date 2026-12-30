@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Galaxy J3 2017 cameras: rear S5K3L2 (13 MP, DW9807 autofocus, EEPROM), front S5K5E3 (5 MP, OTP), fimc-is v3.20.
+ * After the stock 3.18 exynos7570-rev01.dtsi, exynos7570-pm-domains.dtsi and exynos7570-j3y17lte_common.dtsi.
+ *
+ * Every node is disabled and marked "j3,camera"; j3-cam-main.c enables them when the kernel command line has
+ * j3_camera=1. Supplies are requested by name by the sensor modules: AVDD24_CAM_2P8 (LDO24), VDD23_CAM_CORE_1P2
+ * (LDO23), VDD18_CAM_SENSOR_IO (LDO17), VDD28_CAM_AF (LDO18).
+ * Not here: the flash of the S2MPU06 (its i2c address is used by the torch driver).
+ */
+#include <dt-bindings/clock/exynos7570.h>
+
+/ {
+	aliases {
+		i2c2 = &hsi2c_2;
+		hsi2c2 = &hsi2c_2;
+		i2c3 = &hsi2c_3;
+		hsi2c3 = &hsi2c_3;
+	};
+
+	pd_isp: pd-isp@11C84040 {
+		compatible = "samsung,exynos-pd";
+		reg = <0x0 0x11C84040 0x20>;
+		parent = <&pd_mfcmscl>;
+		cal_id = <0xB1380003>;
+		#power-domain-cells = <0>;
+		j3,camera;
+		status = "disabled";
+	};
+
+	sysmmu_isp: sysmmu@14470000 {
+		compatible = "samsung,exynos7570-isp-sysmmu";
+		reg = <0x0 0x14470000 0x3000>;
+		interrupts = <0 128 4>;
+		clocks = <&clock CLK_VCLK_SYSMMU_ISP>;
+		clock-names = "aclk";
+		power-domains = <&pd_isp>;
+		qos = <15>;
+		j3,camera;
+		status = "disabled";
+	};
+
+	mipi_phy_csis: phy@144F1040 {
+		compatible = "samsung,exynos7570-mipi-phy-csis";
+		reg = <0x0 0x144F1040 0x4>;		/* ISP system registers: resets */
+		samsung,pmu-syscon = <&pmu_system_controller>;
+		isolation = <0x070C 0x0714>;		/* front (shared with DSI), rear */
+		reset = <1 0>;
+		#phy-cells = <1>;
+		j3,camera;
+		status = "disabled";
+	};
+
+	/* sensor control bus */
+	hsi2c_2: hsi2c@138A0000 {
+		compatible = "samsung,exynos5-hsi2c";
+		samsung,check-transdone-int;
+		reg = <0x0 0x138A0000 0x1000>;
+		interrupts = <0 449 4>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&hs_i2c2_bus>;
+		clocks = <&clock 321>, <&clock 321>;
+		clock-names = "gate_hsi2c_clk", "ipclk_hsi2c";
+		clock-frequency = <400000>;
+		gpio_sda = <&gpf0 0 0x1>;
+		gpio_scl = <&gpf0 1 0x1>;
+		j3,camera;
+		status = "disabled";
+
+		fimc-is-3l2@2d {
+			compatible = "samsung,exynos5-fimc-is-cis-3l2";
+			reg = <0x2D>;
+			id = <0>;
+			sensor_f_number = <2>;
+			setfile = "default";
+		};
+
+		fimc-is-5e3@10 {
+			compatible = "samsung,exynos5-fimc-is-cis-5e3";
+			reg = <0x10>;
+			id = <1>;
+			sensor_f_number = <4>;
+			setfile = "default";
+		};
+	};
+
+	/* rear EEPROM and autofocus bus */
+	hsi2c_3: hsi2c@138C0000 {
+		compatible = "samsung,exynos5-hsi2c";
+		samsung,check-transdone-int;
+		reg = <0x0 0x138C0000 0x1000>;
+		interrupts = <0 451 4>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&hs_i2c3_bus>;
+		clocks = <&clock 320>, <&clock 320>;
+		clock-names = "gate_hsi2c_clk", "ipclk_hsi2c";
+		clock-frequency = <400000>;
+		gpio_sda = <&gpf0 2 0x1>;
+		gpio_scl = <&gpf0 3 0x1>;
+		j3,camera;
+		status = "disabled";
+
+		rear_eeprom@58 {
+			compatible = "samsung,rear-eeprom-i2c";
+			reg = <0x58>;
+		};
+
+		fimc-is-actuator@c {
+			compatible = "samsung,exynos5-fimc-is-actuator-dw9807";
+			reg = <0x0C>;
+			id = <0>;
+		};
+	};
+
+	fimc_is: fimc_is@14400000 {
+		compatible = "samsung,exynos5-fimc-is";
+		reg = <0x0 0x14400000 0xC400>,		/* 3AA/ISP */
+		      <0x0 0x14430000 0x2000>,		/* MC scaler */
+		      <0x0 0x14440000 0x10000>,		/* VRA */
+		      <0x0 0x14450000 0x10000>,
+		      <0x0 0x14480000 0xC400>,		/* 3AA/ISP register set B */
+		      <0x0 0x12C00000 0x2000>;		/* MC scaler, memory to memory (not used) */
+		interrupts = <0 139 4>, <0 140 4>, <0 141 4>, <0 142 4>, <0 146 4>, <0 400 4>;
+		clocks = <&clock 1>, <&clock 801>, <&clock 802>, <&clock 803>, <&clock 804>,
+			 <&clock 810>, <&clock 610>, <&clock 43>;
+		clock-names = "oscclk", "isp_ppmu", "isp_bts", "isp_cam", "isp_vra",
+			      "umux_isp_clkphy_isp_s_rxbyteclkhs0_s4_user", "gate_mscl", "mif_isp_sensor0";
+		power-domains = <&pd_isp>;
+		/* the driver takes a pinctrl handle, which 4.19 refuses for a node without any state */
+		pinctrl-names = "default";
+		pinctrl-0 = <>;
+		j3,camera;
+		status = "disabled";
+
+		vender {
+			rear_sensor_id = <8>;		/* S5K3L2 */
+			front_sensor_id = <17>;		/* S5K5E3 */
+			use_module_check;
+			total_camera_num = <2>;
+
+			camera_info0 {			/* rear */
+				isp = <0>;
+				cal_memory = <2>;	/* EEPROM */
+				read_version = <0>;
+				core_voltage = <0>;
+				upgrade = <0>;
+				fw_write = <0>;
+				fw_dump = <0>;
+				companion = <0>;
+				ois = <0>;
+			};
+
+			camera_info1 {			/* front */
+				isp = <0>;
+				cal_memory = <3>;	/* OTP in the sensor */
+				read_version = <0>;
+				core_voltage = <0>;
+				upgrade = <0>;
+				fw_write = <0>;
+				fw_dump = <0>;
+				companion = <0>;
+				ois = <0>;
+			};
+		};
+	};
+
+	/* both sensors use the same receiver and DMA; only one runs at a time */
+	fimc_is_sensor0: fimc_is_sensor0@14420000 {
+		compatible = "samsung,exynos5-fimc-is-sensor";
+		reg = <0x0 0x14420000 0x10000>, <0x0 0x14410000 0x10000>;
+		interrupts = <0 144 4>, <0 137 4>;
+		clocks = <&clock 43>;
+		clock-names = "mif_isp_sensor0";
+		power-domains = <&pd_isp>;
+		phys = <&mipi_phy_csis 1>;
+		phy-names = "csis_dphy";
+		scenario = <0>;
+		id = <0>;
+		csi_ch = <0>;
+		flite_ch = <0>;
+		is_bns = <1>;
+		j3,camera;
+		status = "disabled";
+	};
+
+	fimc_is_sensor1: fimc_is_sensor1@14420000 {
+		compatible = "samsung,exynos5-fimc-is-sensor";
+		reg = <0x0 0x14420000 0x10000>, <0x0 0x14410000 0x10000>;
+		interrupts = <0 144 4>, <0 137 4>;
+		clocks = <&clock 43>;
+		clock-names = "mif_isp_sensor0";
+		power-domains = <&pd_isp>;
+		phys = <&mipi_phy_csis 0>;
+		phy-names = "csis_dphy";
+		scenario = <0>;
+		id = <1>;
+		csi_ch = <0>;
+		flite_ch = <0>;
+		is_bns = <1>;
+		j3,camera;
+		status = "disabled";
+	};
+
+	fimc_is_module_3l2: fimc-is_sensor_3l2 {
+		compatible = "samsung,sensor-module-3l2";
+		pinctrl-names = "pin0", "pin1", "pin2";
+		pinctrl-0 = <>;
+		pinctrl-1 = <&fimc_is_mclk0_in>;
+		pinctrl-2 = <&fimc_is_mclk0_fn>;
+		position = <0>;
+		id = <0>;
+		mclk_ch = <0>;
+		sensor_i2c_ch = <0>;
+		sensor_i2c_addr = <0x2D>;
+		gpio_reset = <&gpd1 1 0x1>;
+		j3,camera;
+		status = "disabled";
+
+		af {
+			product_name = <13>;		/* DW9807 */
+			i2c_addr = <0x0C>;
+			i2c_ch = <1>;
+		};
+	};
+
+	fimc_is_module_5e3: fimc-is_sensor_5e3 {
+		compatible = "samsung,sensor-module-5e3";
+		pinctrl-names = "pin0", "pin1", "pin2";
+		pinctrl-0 = <>;
+		pinctrl-1 = <&fimc_is_mclk0_in>;
+		pinctrl-2 = <&fimc_is_mclk0_fn>;
+		position = <1>;
+		id = <1>;
+		mclk_ch = <0>;
+		sensor_i2c_ch = <0>;
+		sensor_i2c_addr = <0x10>;
+		gpio_reset = <&gpd1 6 0x1>;
+		j3,camera;
+		status = "disabled";
+	};
+};

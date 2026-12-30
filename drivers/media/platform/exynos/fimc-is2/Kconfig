@@ -1,0 +1,11 @@
+config VIDEO_J3_FIMC_IS2
+	bool "Galaxy J3 2017 cameras (fimc-is v3.20)"
+	depends on SOC_EXYNOS7570 && VIDEO_V4L2 && I2C && OF && PM
+	select VIDEOBUF2_CORE
+	select VIDEOBUF2_V4L2
+	select VIDEOBUF2_MEMOPS
+	select FW_LOADER
+	help
+	  Camera driver of the Samsung 3.18 kernel (rear S5K3L2, front S5K5E3) for this 4.19 kernel.
+	  It needs the firmware files fimc_is_lib.bin, setfile_3l2.bin and setfile_5e3.bin of the phone's vendor
+	  partition, and does nothing at all unless the kernel command line has j3_camera=1.

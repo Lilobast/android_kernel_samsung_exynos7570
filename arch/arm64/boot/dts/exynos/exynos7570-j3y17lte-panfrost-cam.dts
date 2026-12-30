@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0
+/* J3 cameras, off without j3_camera=1 */
+#include "exynos7570-j3y17lte-panfrost-gnss.dts"
+#include "exynos7570-j3y17lte-camera.dtsi"

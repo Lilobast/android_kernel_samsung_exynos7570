@@ -80,6 +80,7 @@ static const struct snd_pcm_hardware dma_hardware = {
 };
 
 struct runtime_data {
+	struct rcu_head		rcu;
 	spinlock_t		lock;
 	bool			running;
 	struct snd_pcm_substream *substream;
@@ -117,6 +118,7 @@ struct mixer_info {
 struct buf_info {
 	struct runtime_data	*prtd;
 	struct list_head	node;
+	struct rcu_head		rcu;	/* J3 pf85: list is read without mi.lock */
 };
 
 static LIST_HEAD(buf_list);
@@ -236,15 +238,18 @@ static int eax_dma_is_uhqa(snd_pcm_format_t format)
 static inline bool eax_mixer_any_buf_running(void)
 {
 	struct buf_info *bi;
+	bool ret = false;
 
-	if (!list_empty(&buf_list)) {
-		list_for_each_entry(bi, &buf_list, node) {
-			if (bi->prtd && bi->prtd->running)
-				return true;
+	rcu_read_lock();
+	list_for_each_entry_rcu(bi, &buf_list, node) {
+		if (bi->prtd && bi->prtd->running) {
+			ret = true;
+			break;
 		}
 	}
+	rcu_read_unlock();
 
-	return false;
+	return ret;
 }
 
 static void eax_adma_alloc_buf(void)
@@ -322,9 +327,19 @@ int eax_dma_dai_unregister(void)
 	return 0;
 }
 
+/*
+ * J3 pf86: the primary DAI (pcm0, the amplifier's warm-up clock) uses the same
+ * DMA channel. Keep our own record, or each side overwrites and frees the
+ * other's channel.
+ */
+static struct s3c_dma_params eax_params;
+
 int eax_dma_params_register(struct s3c_dma_params *dma)
 {
-	di.params = dma;
+	eax_params = *dma;
+	eax_params.ch = 0;
+	eax_params.client = (struct s3c2410_dma_client *)&eax_params;
+	di.params = &eax_params;
 
 	return 0;
 }
@@ -392,12 +407,24 @@ static void eax_adma_hw_params(unsigned long dma_period_bytes)
 		config.direction = DMA_MEM_TO_DEV;
 		config.width = di.params->dma_size;
 		config.fifo = di.params->dma_addr;
-		di.params->ch = di.params->ops->request(di.params->channel,
-				&req, di.cpu_dai->dev, di.params->ch_name);
+		/* pcm0 may still be closing: wait for the channel */
+		for (n = 0; n < 80; n++) {
+			di.params->ch = di.params->ops->request(
+				di.params->channel, &req, di.cpu_dai->dev,
+				di.params->ch_name);
+			if (di.params->ch)
+				break;
+			usleep_range(5000, 6000);
+		}
+		if (n)
+			pr_info("EAXDMA: waited %d x 5 ms for channel %s\n",
+				n, di.params->ch_name);
 		if (!di.params->ch) {
 			pr_err("EAXDMA: Failed to request DMA channel %s\n",
 			di.params->ch_name);
-			return;
+			di.params_init = false;
+			di.params_done = false;
+			goto out;
 		}
 		di.params->ops->config(di.params->ch, &config);
 	}
@@ -438,6 +465,7 @@ static void eax_adma_hw_free(struct snd_pcm_substream *substream)
 			ret = di.params->ops->flush(di.params->ch);
 			pr_info("%s:DMA flush retrun value:%d\n", __func__, ret);
 			ret = di.params->ops->release(di.params->ch, di.params->client);
+			di.params->ch = 0;
 			pr_info("%s:DMA release retrun value:%d\n", __func__, ret);
 		}
 	}
@@ -508,6 +536,11 @@ static void eax_adma_trigger(bool on)
 	int ret;
 
 	spin_lock(&di.lock);
+
+	if (on && (!di.params_init || !di.params->ch)) {
+		spin_unlock(&di.lock);
+		return;
+	}
 
 	if (on) {
 		di.running = on;
@@ -694,6 +727,9 @@ static int eax_dma_prepare(struct snd_pcm_substream *substream)
 		eax_adma_prepare(mi.mixbuf_byte);
 	}
 
+	if (!di.params_init)
+		ret = -EBUSY;
+
 	return ret;
 }
 
@@ -780,7 +816,7 @@ static int eax_dma_close(struct snd_pcm_substream *substream)
 		pr_debug("dma_close called with prtd == NULL\n");
 
 	eax_mixer_remove(prtd);
-	kfree(prtd);
+	kfree_rcu(prtd, rcu);
 
 	return 0;
 }
@@ -1042,6 +1078,10 @@ static void eax_mixer_write(void)
 			eax_adma_prepare(mi.mixbuf_byte);
 		}
 		eax_adma_trigger(true);
+		if (!di.running) {	/* no channel: don't spin at RT priority */
+			msleep(20);
+			return;
+		}
 	}
 
 	if (di.buf_fill[di.buf_wr_idx]) {
@@ -1115,7 +1155,7 @@ static int eax_mixer_add(struct runtime_data *prtd)
 	bi->prtd = prtd;
 
 	spin_lock_irqsave(&mi.lock, flags);
-	list_add(&bi->node, &buf_list);
+	list_add_rcu(&bi->node, &buf_list);
 	spin_unlock_irqrestore(&mi.lock, flags);
 
 	pr_debug("%s: prtd %p added\n", __func__, prtd);
@@ -1143,8 +1183,8 @@ static int eax_mixer_remove(struct runtime_data *prtd)
 		return -EINVAL;
 	}
 
-	list_del(&bi->node);
-	kfree(bi);
+	list_del_rcu(&bi->node);
+	kfree_rcu(bi, rcu);
 	spin_unlock_irqrestore(&mi.lock, flags);
 	pr_debug("%s: prtd %p removed\n", __func__, prtd);
 

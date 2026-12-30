@@ -39,6 +39,9 @@ static unsigned long samsung_dmadev_request(enum dma_ch dma_ch,
 
 static int samsung_dmadev_release(unsigned long ch, void *param)
 {
+	if (!ch)	/* J3 pf86 */
+		return -ENODEV;
+
 	dma_release_channel((struct dma_chan *)ch);
 
 	return 0;
@@ -88,6 +91,9 @@ static int samsung_dmadev_prepare(unsigned long ch,
 	struct dma_chan *chan = (struct dma_chan *)ch;
 	struct dma_async_tx_descriptor *desc;
 
+	if (!chan)	/* J3 pf86 */
+		return -ENODEV;
+
 	switch (param->cap) {
 	case DMA_SLAVE:
 		sg_init_table(&sg, 1);
@@ -124,6 +130,9 @@ static int samsung_dmadev_prepare(unsigned long ch,
 
 static inline int samsung_dmadev_trigger(unsigned long ch)
 {
+	if (!ch)	/* J3 pf86 */
+		return -ENODEV;
+
 	dma_async_issue_pending((struct dma_chan *)ch);
 
 	return 0;
@@ -132,16 +141,25 @@ static inline int samsung_dmadev_trigger(unsigned long ch)
 static inline int samsung_dmadev_getposition(unsigned long ch,
 		dma_addr_t *src, dma_addr_t *dst)
 {
+	if (!ch)	/* J3 pf86 */
+		return -ENODEV;
+
 	return pl330_dma_getposition((struct dma_chan *)ch, src, dst);
 }
 
 static inline int samsung_dmadev_flush(unsigned long ch)
 {
+	if (!ch)	/* J3 pf86 */
+		return -ENODEV;
+
 	return dmaengine_terminate_all((struct dma_chan *)ch);
 }
 
 static inline int samsung_dmadev_debug(unsigned long ch)
 {
+	if (!ch)	/* J3 pf86 */
+		return -ENODEV;
+
 	return pl330_dma_debug((struct dma_chan *)ch);
 }
 

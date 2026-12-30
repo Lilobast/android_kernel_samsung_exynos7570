@@ -15,7 +15,7 @@
 		pdma0: pdma0@10490000 {
 			compatible = "arm,pl330", "arm,primecell";
 			reg = <0x0 0x10490000 0x1000>;
-			interrupts = <0 383 0>;
+			interrupts = <0 383 4>;
 			clocks = <&clock 50>;
 			clock-names = "apb_pclk";
 			#dma-cells = <1>;
@@ -58,7 +58,7 @@
 		reg = <0x0 0x148A0000 0x100>;
 		dmas = <&pdma0 29 &pdma0 30>;
 		dma-names = "tx", "rx";
-		interrupts = <0 69 0>;
+		interrupts = <0 69 4>;
 		clocks = <&clock 711>, <&clock 741>, <&clock 741>;	/* dispaud_mi2s_aud, d1_i2s */
 		clock-names = "iis", "i2s_opclk0", "i2s_opclk1";
 		samsung,amixer = <4>;
@@ -81,7 +81,7 @@
 		reg = <0x0 0x148B0000 0x100>;
 		dmas = <&pdma0 31>;
 		dma-names = "rx";
-		interrupts = <0 71 0>;
+		interrupts = <0 71 4>;
 		clocks = <&clock 712>, <&clock 741>, <&clock 741>;	/* dispaud_mi2s_amp, d1_i2s */
 		clock-names = "iis", "i2s_opclk0", "i2s_opclk1";
 		samsung,supports-rstclr;
@@ -163,7 +163,7 @@
 		compatible = "samsung,exynos5-hsi2c";
 		samsung,check-transdone-int;
 		reg = <0x0 0x13950000 0x1000>;
-		interrupts = <0 457 0>;
+		interrupts = <0 457 4>;
 		#address-cells = <1>;
 		#size-cells = <0>;
 		pinctrl-names = "default";

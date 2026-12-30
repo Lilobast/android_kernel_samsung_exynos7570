@@ -3167,6 +3167,7 @@ void cod9002x_call_notifier(int irq1, int irq2, int irq3, int status1)
 EXPORT_SYMBOL(cod9002x_call_notifier);
 
 struct notifier_block codec_notifier;
+void j3_codec_ready(struct i2c_client *codec, void (*cb)(int, int, int, int)); /* drivers/mfd/s2mpu06-irq.c */
 
 static int cod9002x_codec_probe(struct snd_soc_component *codec)
 {
@@ -3250,6 +3251,8 @@ static int cod9002x_codec_probe(struct snd_soc_component *codec)
 
 	/* it should be modify to move machine driver */
 	cod9002x_jack_mic_register(codec);
+
+	j3_codec_ready(to_i2c_client(codec->dev), cod9002x_call_notifier);
 
 	snd_soc_dapm_ignore_suspend(snd_soc_component_get_dapm(codec), "SPKOUTLN");
 	snd_soc_dapm_ignore_suspend(snd_soc_component_get_dapm(codec), "HPOUTLN");

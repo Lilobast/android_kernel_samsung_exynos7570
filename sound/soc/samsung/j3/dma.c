@@ -317,6 +317,7 @@ static int dma_hw_free(struct snd_pcm_substream *substream)
 		prtd->params->ops->flush(prtd->params->ch);
 		prtd->params->ops->release(prtd->params->ch,
 					prtd->params->client);
+		prtd->params->ch = 0;	/* J3 pf86 */
 		prtd->params = NULL;
 	}
 
@@ -334,6 +335,9 @@ static int dma_prepare(struct snd_pcm_substream *substream)
 	 * codec <--> BT codec or GSM modem -- lg FIXME */
 	if (!prtd->params)
 		return 0;
+
+	if (!prtd->params->ch)
+		return -ENODEV;
 
 	/* flush the DMA channel */
 	prtd->params->ops->flush(prtd->params->ch);

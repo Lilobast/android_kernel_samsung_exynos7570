@@ -2241,6 +2241,21 @@ static inline void fill_queue(struct dma_pl330_chan *pch)
 	}
 }
 
+static unsigned int j3_double_put;	/* times the race was hit */
+module_param(j3_double_put, uint, 0444);
+
+static struct pl330_dmac *j3_dmac;
+static int j3_pm_usage_get(char *buf, const struct kernel_param *kp)
+{
+	if (!j3_dmac)
+		return -ENODEV;
+	return sprintf(buf, "%d %d\n",
+		atomic_read(&j3_dmac->ddma.dev->power.usage_count),
+		pm_runtime_suspended(j3_dmac->ddma.dev));
+}
+static const struct kernel_param_ops j3_pm_usage_ops = { .get = j3_pm_usage_get };
+module_param_cb(j3_pm_usage, &j3_pm_usage_ops, NULL, 0444);
+
 static void pl330_tasklet(unsigned long data)
 {
 	struct dma_pl330_chan *pch = (struct dma_pl330_chan *)data;
@@ -2265,7 +2280,15 @@ static void pl330_tasklet(unsigned long data)
 		spin_lock(&pch->thread->dmac->lock);
 		_stop(pch->thread);
 		spin_unlock(&pch->thread->dmac->lock);
-		power_down = true;
+		/*
+		 * J3 pf85: pl330_terminate_all() may have run between the
+		 * interrupt and here. It already dropped the runtime PM
+		 * reference; a second put lets the clock stop during later
+		 * transfers, and a register access then hangs the CPU.
+		 */
+		if (!pch->active)
+			j3_double_put++;
+		power_down = pch->active;
 		pch->active = false;
 	} else {
 		/* Make sure the PL330 Channel thread is active */
@@ -3159,6 +3182,7 @@ int pl330_dma_getposition(struct dma_chan *chan,
 		return -EINVAL;
 	regs = pch->dmac->base;
 
+	pm_runtime_get_sync(pch->dmac->ddma.dev);
 	*src = readl(regs + SA(thrd->id));
 	*dst = readl(regs + DA(thrd->id));
 
@@ -3166,6 +3190,8 @@ int pl330_dma_getposition(struct dma_chan *chan,
 		*src |= (dma_addr_t)readl(thrd->ar_wrapper) << 32;
 	if (thrd->aw_wrapper)
 		*dst |= (dma_addr_t)readl(thrd->aw_wrapper) << 32;
+	pm_runtime_mark_last_busy(pch->dmac->ddma.dev);
+	pm_runtime_put_autosuspend(pch->dmac->ddma.dev);
 
 	return 0;
 }
@@ -3441,6 +3467,7 @@ pl330_probe(struct amba_device *adev, const struct amba_id *id)
 		pcfg->data_buf_dep, pcfg->data_bus_width / 8, pcfg->num_chan,
 		pcfg->num_peri, pcfg->num_events);
 
+	j3_dmac = pl330;
 	pm_runtime_irq_safe(&adev->dev);
 	pm_runtime_use_autosuspend(&adev->dev);
 	pm_runtime_set_autosuspend_delay(&adev->dev, PL330_AUTOSUSPEND_DELAY);

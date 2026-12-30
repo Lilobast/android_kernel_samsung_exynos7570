@@ -67,6 +67,7 @@
 		home {
 			label = "Home";
 			linux,code = <KEY_HOMEPAGE>;
+			wakeup-source;
 			gpios = <&gpa0 4 GPIO_ACTIVE_LOW>;
 			debounce-interval = <15>;
 		};

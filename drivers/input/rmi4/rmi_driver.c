@@ -147,7 +147,7 @@ static int rmi_process_interrupt_requests(struct rmi_device *rmi_dev)
 				data->f01_container->fd.data_base_addr + 1,
 				data->irq_status, data->num_of_irq_regs);
 		if (error < 0) {
-			dev_err(dev, "Failed to read irqs, code=%d\n", error);
+			dev_err_ratelimited(dev, "Failed to read irqs, code=%d\n", error);
 			return error;
 		}
 	}
@@ -192,6 +192,135 @@ void rmi_set_attn_data(struct rmi_device *rmi_dev, unsigned long irq_status,
 }
 EXPORT_SYMBOL_GPL(rmi_set_attn_data);
 
+/*
+ * J3 (TD4100 TDDI on I2C) attention handling.
+ *
+ * The first version polled from a delayed work re-armed 16 ms after each read. With HZ=250 and the timer wheel
+ * rounding up that is a 20 ms period: 50 touch samples/s on a 60 Hz panel, so one frame in six of a finger drag had
+ * nothing new to draw. Now an hrtimer polls every 4 ms while the panel is touched, 16 ms otherwise, and backs off
+ * while the controller does not answer (panel and touch are powered together).
+ *
+ * With an (edge) interrupt in DT the irq thread does the work and the poll only stays as a slow safety net: touch
+ * keeps working if an edge is lost or the line never fires. An interrupt storm (line floating while the TDDI is off)
+ * disables the interrupt for good and goes back to polling.
+ */
+#define J3_POLL_TOUCHED_MS	4
+#define J3_POLL_IDLE_MS		16
+#define J3_POLL_NET_MS		48
+#define J3_POLL_ERROR_MS	100
+#define J3_TOUCHED_HOLD_MS	500
+#define J3_IRQ_STORM		1000	/* interrupts in one second */
+
+static struct {
+	struct rmi_device *rmi_dev;
+	struct workqueue_struct *wq;
+	struct work_struct work;
+	struct hrtimer timer;
+	bool on;
+	bool irq_mode;
+	unsigned int errors;
+	unsigned long touched;		/* last poll that found an event the irq had not announced */
+	unsigned long irq_last;		/* last interrupt */
+	unsigned long storm_start;
+	unsigned int storm_count;
+} j3_poll;
+static DEFINE_MUTEX(j3_attn_lock);	/* one reader at a time: poll work, irq thread, rmi_enable_irq() */
+
+static int j3_attn_process(struct rmi_device *rmi_dev, bool *event)
+{
+	struct rmi_driver_data *data = dev_get_drvdata(&rmi_dev->dev);
+	int ret;
+
+	mutex_lock(&j3_attn_lock);
+	ret = rmi_process_interrupt_requests(rmi_dev);
+	if (event)
+		*event = !ret && data && !bitmap_empty(data->irq_status, data->irq_count);
+	mutex_unlock(&j3_attn_lock);
+	return ret;
+}
+
+static unsigned int j3_poll_period(void)
+{
+	if (j3_poll.errors > 3)
+		return J3_POLL_ERROR_MS;
+	if (time_before(jiffies, j3_poll.touched + msecs_to_jiffies(J3_TOUCHED_HOLD_MS)))
+		return J3_POLL_TOUCHED_MS;
+	return j3_poll.irq_mode ? J3_POLL_NET_MS : J3_POLL_IDLE_MS;
+}
+
+static void j3_poll_fn(struct work_struct *work)
+{
+	bool event = false;
+
+	if (!READ_ONCE(j3_poll.on))
+		return;
+	if (j3_attn_process(j3_poll.rmi_dev, &event))
+		j3_poll.errors = min(j3_poll.errors + 1, 100U);
+	else
+		j3_poll.errors = 0;
+	if (event && (!j3_poll.irq_mode ||
+		      time_after(jiffies, READ_ONCE(j3_poll.irq_last) + msecs_to_jiffies(100))))
+		j3_poll.touched = jiffies;
+	if (READ_ONCE(j3_poll.on))
+		hrtimer_start(&j3_poll.timer, ms_to_ktime(j3_poll_period()), HRTIMER_MODE_REL);
+}
+
+static enum hrtimer_restart j3_poll_timer(struct hrtimer *timer)
+{
+	if (READ_ONCE(j3_poll.on))
+		queue_work(j3_poll.wq, &j3_poll.work);
+	return HRTIMER_NORESTART;
+}
+
+static int j3_poll_init(struct rmi_device *rmi_dev, bool irq_mode)
+{
+	if (!j3_poll.wq) {
+		j3_poll.wq = alloc_workqueue("j3_touch", WQ_HIGHPRI | WQ_UNBOUND, 1);
+		if (!j3_poll.wq)
+			return -ENOMEM;
+		INIT_WORK(&j3_poll.work, j3_poll_fn);
+		hrtimer_init(&j3_poll.timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+		j3_poll.timer.function = j3_poll_timer;
+	}
+	j3_poll.rmi_dev = rmi_dev;
+	j3_poll.irq_mode = irq_mode;
+	j3_poll.touched = j3_poll.irq_last = jiffies - msecs_to_jiffies(10000);
+	return 0;
+}
+
+static void j3_poll_set(bool on)
+{
+	if (!j3_poll.wq)
+		return;
+	if (on) {
+		j3_poll.errors = 0;
+		WRITE_ONCE(j3_poll.on, true);
+		hrtimer_start(&j3_poll.timer, ms_to_ktime(J3_POLL_IDLE_MS), HRTIMER_MODE_REL);
+		return;
+	}
+	WRITE_ONCE(j3_poll.on, false);
+	cancel_work_sync(&j3_poll.work);
+	hrtimer_cancel(&j3_poll.timer);		/* a work past its last "on" check may have re-armed it */
+	cancel_work_sync(&j3_poll.work);
+}
+
+/* irq thread: returns true once the interrupt has been given up */
+static bool j3_irq_storm(int irq, struct rmi_device *rmi_dev)
+{
+	WRITE_ONCE(j3_poll.irq_last, jiffies);
+	if (time_after(jiffies, j3_poll.storm_start + HZ)) {
+		j3_poll.storm_start = jiffies;
+		j3_poll.storm_count = 0;
+	}
+	if (++j3_poll.storm_count < J3_IRQ_STORM)
+		return false;
+	dev_err(&rmi_dev->dev, "touch interrupt storm (%d/s): polling instead\n", J3_IRQ_STORM);
+	disable_irq_nosync(irq);
+	rmi_get_platform_data(rmi_dev)->irq = 0;	/* rmi_enable_irq/rmi_disable_irq only drive the poll now */
+	j3_poll.irq_mode = false;
+	return true;
+}
+
 static irqreturn_t rmi_irq_fn(int irq, void *dev_id)
 {
 	struct rmi_device *rmi_dev = dev_id;
@@ -199,13 +328,16 @@ static irqreturn_t rmi_irq_fn(int irq, void *dev_id)
 	struct rmi4_attn_data attn_data = {0};
 	int ret, count;
 
+	if (j3_irq_storm(irq, rmi_dev))
+		return IRQ_HANDLED;
+
 	count = kfifo_get(&drvdata->attn_fifo, &attn_data);
 	if (count) {
 		*(drvdata->irq_status) = attn_data.irq_status;
 		drvdata->attn_data = attn_data;
 	}
 
-	ret = rmi_process_interrupt_requests(rmi_dev);
+	ret = j3_attn_process(rmi_dev, NULL);
 	if (ret)
 		rmi_dbg(RMI_DEBUG_CORE, &rmi_dev->dev,
 			"Failed to process interrupt request: %d\n", ret);
@@ -221,33 +353,6 @@ static irqreturn_t rmi_irq_fn(int irq, void *dev_id)
 	return IRQ_HANDLED;
 }
 
-/*
- * J3 bring-up: polled attention. With the TD4100 (TDDI) ATTN line as an EINT on 4.19 the board power-cycles
- * within seconds; without an irq in DT, process interrupt requests from a 16 ms delayed work instead.
- */
-static struct rmi_device *rmi_poll_dev;
-static bool rmi_poll_on;
-static void rmi_poll_fn(struct work_struct *work);
-static DECLARE_DELAYED_WORK(rmi_poll_work, rmi_poll_fn);
-
-static void rmi_poll_fn(struct work_struct *work)
-{
-	if (!rmi_poll_on || !rmi_poll_dev)
-		return;
-	rmi_process_interrupt_requests(rmi_poll_dev);
-	schedule_delayed_work(&rmi_poll_work, msecs_to_jiffies(16));
-}
-
-static void rmi_poll_set(struct rmi_device *rmi_dev, bool on)
-{
-	rmi_poll_dev = rmi_dev;
-	rmi_poll_on = on;
-	if (on)
-		schedule_delayed_work(&rmi_poll_work, msecs_to_jiffies(16));
-	else
-		cancel_delayed_work_sync(&rmi_poll_work);
-}
-
 static int rmi_irq_init(struct rmi_device *rmi_dev)
 {
 	struct rmi_device_platform_data *pdata = rmi_get_platform_data(rmi_dev);
@@ -255,10 +360,15 @@ static int rmi_irq_init(struct rmi_device *rmi_dev)
 	int irq_flags;
 	int ret;
 
+	ret = j3_poll_init(rmi_dev, pdata->irq > 0);
+	if (ret)
+		return ret;
+
 	if (pdata->irq <= 0) {
-		dev_info(&rmi_dev->dev, "no attention irq: polling every 16 ms\n");
+		dev_info(&rmi_dev->dev, "no attention irq: polling every %d/%d ms (touched/idle)\n",
+			 J3_POLL_TOUCHED_MS, J3_POLL_IDLE_MS);
 		data->enabled = true;
-		rmi_poll_set(rmi_dev, true);
+		j3_poll_set(true);
 		return 0;
 	}
 
@@ -924,7 +1034,7 @@ void rmi_enable_irq(struct rmi_device *rmi_dev, bool clear_wake)
 	int retval;
 
 	if (irq <= 0) {
-		rmi_poll_set(rmi_dev, true);
+		j3_poll_set(true);
 		return;
 	}
 
@@ -949,7 +1059,8 @@ void rmi_enable_irq(struct rmi_device *rmi_dev, bool clear_wake)
 	 */
 	irq_flags = irq_get_trigger_type(pdata->irq);
 	if (irq_flags & IRQ_TYPE_EDGE_BOTH)
-		rmi_process_interrupt_requests(rmi_dev);
+		j3_attn_process(rmi_dev, NULL);
+	j3_poll_set(true);
 
 out:
 	mutex_unlock(&data->enabled_mutex);
@@ -963,10 +1074,9 @@ void rmi_disable_irq(struct rmi_device *rmi_dev, bool enable_wake)
 	int irq = pdata->irq;
 	int retval, count;
 
-	if (irq <= 0) {
-		rmi_poll_set(rmi_dev, false);
+	j3_poll_set(false);
+	if (irq <= 0)
 		return;
-	}
 
 	mutex_lock(&data->enabled_mutex);
 

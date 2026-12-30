@@ -396,6 +396,33 @@ static int exynos5_i2c_set_timing(struct exynos5_i2c *i2c, int mode)
 
 	ipclk = (unsigned int)clk_get_rate(i2c->rate_clk);
 
+	/* J3 plain count timing: Exynos 7570 takes SCL low and high as counts, not as masks */
+	if (mode == HSI2C_FAST_SPD && of_machine_is_compatible("samsung,exynos7570")) {
+		u32 flt, div, sum = 0, hi, lo;
+
+		op_clk = i2c->fs_clock ? i2c->fs_clock : HSI2C_FS_TX_CLOCK;
+		/* ipclk / op_clk = (div + 1) * (lo + hi + 2) + 2 * ((flt + 3) - (flt + 3) % (div + 1)) */
+		flt = ((readl(i2c->regs + HSI2C_CONF) >> 16) & 0x7) + 3;
+		if (ipclk / op_clk <= 2 * flt + 6)
+			return -EINVAL;
+		for (div = 0; div < 256; div++) {
+			sum = (ipclk / op_clk - 2 * flt + (flt % (div + 1)) * 2) / (div + 1);
+			if (sum < 512)
+				break;
+		}
+		if (div == 256 || sum <= 4)
+			return -EINVAL;
+		sum -= 2;
+		hi = sum / 3;
+		lo = sum - hi;
+		writel(lo << 24 | lo << 16 | lo << 8, i2c->regs + HSI2C_TIMING_FS1);
+		writel((lo / 2) << 24 | 0xF << 16 | lo << 8 | hi, i2c->regs + HSI2C_TIMING_FS2);
+		writel(div << 16 | sum, i2c->regs + HSI2C_TIMING_FS3);
+		writel(lo / 2, i2c->regs + HSI2C_TIMING_SLA);
+		dev_dbg(i2c->dev, "J3 timing: ipclk %u, div %u, low %u, high %u\n", ipclk, div, lo, hi);
+		return 0;
+	}
+
 	if (mode == HSI2C_STAND_SPD) {
 		op_clk = i2c->stand_clock;
 

@@ -269,6 +269,9 @@ struct drm_gpu_scheduler {
 	long				timeout;
 	const char			*name;
 	struct drm_sched_rq		sched_rq[DRM_SCHED_PRIORITY_MAX];
+	/* J3: see drm_sched_hold_lower() */
+	struct drm_gpu_scheduler	*peer;
+	const int			*hold_lower;
 	wait_queue_head_t		wake_up_worker;
 	wait_queue_head_t		job_scheduled;
 	atomic_t			hw_rq_count;

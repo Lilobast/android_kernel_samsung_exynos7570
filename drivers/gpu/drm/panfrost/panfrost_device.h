@@ -96,6 +96,7 @@ struct panfrost_device {
 		unsigned long cur_freq;
 		unsigned long cur_volt;
 		struct panfrost_devfreq_slot slot[NUM_JOB_SLOTS];
+		spinlock_t lock;	/* slot[] */
 	} devfreq;
 };
 

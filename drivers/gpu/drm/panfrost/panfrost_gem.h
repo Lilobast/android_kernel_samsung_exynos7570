@@ -84,6 +84,12 @@ panfrost_gem_mapping_get(struct panfrost_gem_object *bo,
 void panfrost_gem_mapping_put(struct panfrost_gem_mapping *mapping);
 void panfrost_gem_teardown_mappings_locked(struct panfrost_gem_object *bo);
 
+/* J3: panfrost_j3_pool.c */
+void panfrost_j3_pool_init(struct device *dev);
+void panfrost_j3_pool_fini(void);
+bool panfrost_j3_pool_on(void);
+struct page **panfrost_j3_get_pages(struct drm_gem_object *obj);
+
 void panfrost_gem_shrinker_init(struct drm_device *dev);
 void panfrost_gem_shrinker_cleanup(struct drm_device *dev);
 

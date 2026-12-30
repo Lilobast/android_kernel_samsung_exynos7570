@@ -145,8 +145,27 @@ int panfrost_gem_open(struct drm_gem_object *obj, struct drm_file *file_priv)
 
 	mapping->mmu = &priv->mmu;
 	spin_lock(&priv->mm_lock);
-	ret = drm_mm_insert_node_generic(&priv->mm, &mapping->mmnode,
-					 size >> PAGE_SHIFT, align, color, 0);
+	/*
+	 * J3 exec window: a fragment shader jumps to its blend shader with a
+	 * 24-bit program counter, so both must sit in the same 16MB block or
+	 * the job dies with INSTR_INVALID_PC. Keep all executable buffers in
+	 * the first block of the address space (32..48MB) and the rest out.
+	 */
+	if (!bo->noexec)
+		ret = drm_mm_insert_node_in_range(&priv->mm, &mapping->mmnode,
+						  size >> PAGE_SHIFT, align, color,
+						  SZ_32M >> PAGE_SHIFT,
+						  (SZ_32M + SZ_16M) >> PAGE_SHIFT,
+						  DRM_MM_INSERT_BEST);
+	else
+		ret = drm_mm_insert_node_in_range(&priv->mm, &mapping->mmnode,
+						  size >> PAGE_SHIFT, align, color,
+						  (SZ_32M + SZ_16M) >> PAGE_SHIFT,
+						  SZ_4G >> PAGE_SHIFT,
+						  DRM_MM_INSERT_BEST);
+	if (ret)
+		ret = drm_mm_insert_node_generic(&priv->mm, &mapping->mmnode,
+						 size >> PAGE_SHIFT, align, color, 0);
 	spin_unlock(&priv->mm_lock);
 	if (ret)
 		goto err;
@@ -252,6 +271,9 @@ panfrost_gem_create_with_handle(struct drm_file *file_priv,
 	bo = to_panfrost_bo(&shmem->base);
 	bo->noexec = !!(flags & PANFROST_BO_NOEXEC);
 	bo->is_heap = !!(flags & PANFROST_BO_HEAP);
+	/* J3: heaps get their pages from the GPU fault handler, all others now */
+	if (!bo->is_heap && panfrost_j3_pool_on())
+		shmem->j3_get_pages = panfrost_j3_get_pages;
 
 	/*
 	 * Allocate an id of idr table where the obj is registered

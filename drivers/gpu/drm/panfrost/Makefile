@@ -7,6 +7,7 @@ panfrost-y := \
 	panfrost_gem.o \
 	panfrost_gem_shrinker.o \
 	panfrost_gpu.o \
+	panfrost_j3_pool.o \
 	panfrost_job.o \
 	panfrost_mmu.o \
 	panfrost_perfcnt.o

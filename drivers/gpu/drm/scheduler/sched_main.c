@@ -611,6 +611,67 @@ void drm_sched_wakeup(struct drm_gpu_scheduler *sched)
 		wake_up_interruptible(&sched->wake_up_worker);
 }
 
+/*
+ * J3: a high priority client renders one frame in several passes; every pixel
+ * job waits for the short vertex job of its pass on the peer scheduler. Tell
+ * whether such a pass is about to start here, so that no (long, not
+ * preemptible) job of another client is started in the gap.
+ * Every "true" ends with a wakeup: the dependency callback of the entity, or
+ * the peer when its job turns out to be blocked (drm_sched_main).
+ */
+static bool drm_sched_hold_lower(struct drm_gpu_scheduler *sched)
+{
+	struct drm_gpu_scheduler *peer = sched->peer;
+	struct drm_sched_rq *rq = &sched->sched_rq[DRM_SCHED_PRIORITY_HIGH_SW];
+	struct drm_sched_entity *entity;
+	bool hold = false, ask_peer = false;
+
+	if (!peer || !sched->hold_lower || READ_ONCE(*sched->hold_lower) < 2)
+		return false;
+
+	rcu_read_lock();	/* fences are freed after a grace period */
+	spin_lock(&rq->lock);
+	list_for_each_entry(entity, &rq->entities, list) {
+		struct drm_sched_fence *s_fence;
+		struct dma_fence *dep;
+
+		if (!spsc_queue_count(&entity->job_queue))
+			continue;
+		dep = READ_ONCE(entity->dependency);
+		if (!dep) {	/* just became ready, its wakeup follows */
+			hold = true;
+			break;
+		}
+		s_fence = to_drm_sched_fence(dep);
+		if (!s_fence || s_fence->sched != peer)
+			continue;
+		if (test_bit(DMA_FENCE_FLAG_SIGNALED_BIT,
+			     &s_fence->finished.flags) ||
+		    test_bit(DMA_FENCE_FLAG_SIGNALED_BIT,
+			     &s_fence->scheduled.flags)) {
+			hold = true;
+			break;
+		}
+		ask_peer = true;
+	}
+	spin_unlock(&rq->lock);
+	rcu_read_unlock();
+
+	if (!hold && ask_peer) {
+		rq = &peer->sched_rq[DRM_SCHED_PRIORITY_HIGH_SW];
+		spin_lock(&rq->lock);
+		list_for_each_entry(entity, &rq->entities, list) {
+			if (drm_sched_entity_is_ready(entity)) {
+				hold = true;
+				break;
+			}
+		}
+		spin_unlock(&rq->lock);
+	}
+
+	return hold;
+}
+
 /**
  * drm_sched_select_entity - Select next entity to process
  *
@@ -631,6 +692,8 @@ drm_sched_select_entity(struct drm_gpu_scheduler *sched)
 	for (i = DRM_SCHED_PRIORITY_MAX - 1; i >= DRM_SCHED_PRIORITY_MIN; i--) {
 		entity = drm_sched_rq_select_entity(&sched->sched_rq[i]);
 		if (entity)
+			break;
+		if (i == DRM_SCHED_PRIORITY_HIGH_SW && drm_sched_hold_lower(sched))
 			break;
 	}
 
@@ -755,8 +818,12 @@ static int drm_sched_main(void *param)
 			continue;
 
 		sched_job = drm_sched_entity_pop_job(entity);
-		if (!sched_job)
+		if (!sched_job) {
+			/* J3: the peer may be holding back for this job */
+			if (sched->peer)
+				drm_sched_wakeup(sched->peer);
 			continue;
+		}
 
 		s_fence = sched_job->s_fence;
 

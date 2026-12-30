@@ -3,7 +3,9 @@
 /* Copyright 2019 Collabora ltd. */
 #include <linux/delay.h>
 #include <linux/interrupt.h>
+#include <linux/capability.h>
 #include <linux/io.h>
+#include <linux/module.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
 #include <linux/dma-resv.h>
@@ -22,6 +24,9 @@
 
 #define job_write(dev, reg, data) writel(data, dev->iomem + (reg))
 #define job_read(dev, reg) readl(dev->iomem + (reg))
+
+static int sf_prio = 2;
+module_param(sf_prio, int, 0644);
 
 struct panfrost_queue_state {
 	struct drm_gpu_scheduler sched;
@@ -534,6 +539,11 @@ int panfrost_job_init(struct panfrost_device *pfdev)
 		}
 	}
 
+	/* J3: slot 0 = pixels, slot 1 = vertices */
+	js->queue[0].sched.hold_lower = &sf_prio;
+	js->queue[0].sched.peer = &js->queue[1].sched;
+	js->queue[1].sched.peer = &js->queue[0].sched;
+
 	panfrost_job_enable_interrupts(pfdev);
 
 	return 0;
@@ -557,15 +567,30 @@ void panfrost_job_fini(struct panfrost_device *pfdev)
 
 }
 
+/*
+ * J3: the compositor has a deadline every frame, the apps render ahead. In one
+ * queue its short jobs waited up to 40 ms behind long app jobs.
+ */
+static bool panfrost_job_is_compositor(void)
+{
+	return sf_prio > 0 && !strcmp(current->group_leader->comm, "surfaceflinger") &&
+	       has_capability_noaudit(current, CAP_SYS_NICE);
+}
+
 int panfrost_job_open(struct panfrost_file_priv *panfrost_priv)
 {
 	struct panfrost_device *pfdev = panfrost_priv->pfdev;
 	struct panfrost_job_slot *js = pfdev->js;
 	struct drm_sched_rq *rq;
 	int ret, i;
+	int prio = panfrost_job_is_compositor() ? DRM_SCHED_PRIORITY_HIGH_SW :
+						  DRM_SCHED_PRIORITY_NORMAL;
+
+	if (prio != DRM_SCHED_PRIORITY_NORMAL)
+		dev_info(pfdev->dev, "compositor jobs first (sf_prio %d)\n", sf_prio);
 
 	for (i = 0; i < NUM_JOB_SLOTS; i++) {
-		rq = &js->queue[i].sched.sched_rq[DRM_SCHED_PRIORITY_NORMAL];
+		rq = &js->queue[i].sched.sched_rq[prio];
 		ret = drm_sched_entity_init(&panfrost_priv->sched_entity[i], &rq, 1, NULL);
 		if (WARN_ON(ret))
 			return ret;

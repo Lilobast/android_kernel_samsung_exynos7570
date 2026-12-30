@@ -96,6 +96,15 @@ struct drm_gem_shmem_object {
 	 * The address are un-mapped when the count reaches zero.
 	 */
 	unsigned int vmap_use_count;
+
+	/**
+	 * @j3_get_pages:
+	 *
+	 * J3: optional replacement for drm_gem_get_pages(). It must return
+	 * cleared pages that are already clean in the CPU caches, each with one
+	 * reference (dropped by drm_gem_put_pages()).
+	 */
+	struct page **(*j3_get_pages)(struct drm_gem_object *obj);
 };
 
 #define to_drm_gem_shmem_obj(obj) \

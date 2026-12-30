@@ -143,7 +143,9 @@ static int drm_gem_shmem_get_pages_locked(struct drm_gem_shmem_object *shmem)
 	if (shmem->pages_use_count++ > 0)
 		return 0;
 
-	pages = drm_gem_get_pages(obj);
+	/* J3: the driver may have a faster source of pages */
+	pages = shmem->j3_get_pages ? shmem->j3_get_pages(obj) :
+				      drm_gem_get_pages(obj);
 	if (IS_ERR(pages)) {
 		DRM_DEBUG_KMS("Failed to get pages (%ld)\n", PTR_ERR(pages));
 		shmem->pages_use_count = 0;
@@ -554,8 +556,10 @@ int drm_gem_shmem_mmap(struct file *filp, struct vm_area_struct *vma)
 	shmem = to_drm_gem_shmem_obj(vma->vm_private_data);
 
 	ret = drm_gem_shmem_get_pages(shmem);
-	if (ret)
+	if (ret) {
+		drm_gem_vm_close(vma);
 		return ret;
+	}
 
 	/* VM_PFNMAP was set by drm_gem_mmap() */
 	vma->vm_flags &= ~VM_PFNMAP;
@@ -634,7 +638,9 @@ struct sg_table *drm_gem_shmem_get_pages_sgt(struct drm_gem_object *obj)
 		goto err_put_pages;
 	}
 	/* Map the pages for use by the h/w. */
-	dma_map_sg(obj->dev->dev, sgt->sgl, sgt->nents, DMA_BIDIRECTIONAL);
+	/* J3: pages of j3_get_pages() are clean in the CPU caches already */
+	dma_map_sg_attrs(obj->dev->dev, sgt->sgl, sgt->nents, DMA_BIDIRECTIONAL,
+			 shmem->j3_get_pages ? DMA_ATTR_SKIP_CPU_SYNC : 0);
 
 	shmem->sgt = sgt;
 

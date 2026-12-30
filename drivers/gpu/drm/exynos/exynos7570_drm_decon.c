@@ -303,9 +303,7 @@ static void decon7570_update_plane(struct exynos_drm_crtc *crtc,
 					plane_alpha < 0xff ? BLENDE_COEF_ALPHA0 : BLENDE_COEF_ONE) |
 			 BLENDE_B_FUNC((!alpha && plane_alpha == 0xff) ? BLENDE_COEF_ZERO :
 					BLENDE_COEF_ONE_MINUS_ALPHA_A));
-
-	decon7570_shadow_protect_win(ctx, win, false);
-	decon7570_update(ctx);
+	/* stays shadow protected: atomic_flush releases all windows with one update */
 }
 
 static void decon7570_disable_plane(struct exynos_drm_crtc *crtc,
@@ -317,10 +315,9 @@ static void decon7570_disable_plane(struct exynos_drm_crtc *crtc,
 	if (ctx->suspended)
 		return;
 
+	/* released by atomic_flush (or decon7570_disable) */
 	decon7570_shadow_protect_win(ctx, win, true);
 	dc_write_mask(ctx, WINCON(win), 0, WINCON_ENWIN);
-	decon7570_shadow_protect_win(ctx, win, false);
-	decon7570_update(ctx);
 }
 
 /*
@@ -446,6 +443,9 @@ static void decon7570_disable(struct exynos_drm_crtc *crtc)
 
 	for (i = 0; i < WINDOWS_NR; i++)
 		decon7570_disable_plane(crtc, &ctx->planes[i]);
+	for (i = 0; i < WINDOWS_NR; i++)
+		decon7570_shadow_protect_win(ctx, i, false);
+	decon7570_update(ctx);
 
 	/*
 	 * D1 fallback: without DSIM/panel control the panel would show garbage if

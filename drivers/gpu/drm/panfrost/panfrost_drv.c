@@ -729,6 +729,7 @@ static int panfrost_probe(struct platform_device *pdev)
 		goto err_out2;
 
 	panfrost_gem_shrinker_init(ddev);
+	panfrost_j3_pool_init(pfdev->dev);
 
 	return 0;
 
@@ -749,6 +750,7 @@ static int panfrost_remove(struct platform_device *pdev)
 
 	drm_dev_unregister(ddev);
 	panfrost_gem_shrinker_cleanup(ddev);
+	panfrost_j3_pool_fini();
 
 	pm_runtime_get_sync(pfdev->dev);
 	panfrost_devfreq_fini(pfdev);

@@ -5,6 +5,7 @@
 #include <linux/pm_opp.h>
 #include <linux/clk.h>
 #include <linux/regulator/consumer.h>
+#include <linux/j3_tmu.h>
 
 #include "panfrost_device.h"
 #include "panfrost_devfreq.h"
@@ -63,6 +64,12 @@ static int panfrost_devfreq_target(struct device *dev, unsigned long *freq,
 	unsigned long old_clk_rate = pfdev->devfreq.cur_freq;
 	unsigned long target_volt, target_rate;
 	int err;
+
+	/* J3: SoC too hot (j3_tmu) */
+	if (READ_ONCE(j3_tmu_gpu_max_khz) && *freq > READ_ONCE(j3_tmu_gpu_max_khz) * 1000UL) {
+		*freq = READ_ONCE(j3_tmu_gpu_max_khz) * 1000UL;
+		flags |= DEVFREQ_FLAG_LEAST_UPPER_BOUND;
+	}
 
 	opp = devfreq_recommended_opp(dev, freq, flags);
 	if (IS_ERR(opp))
@@ -129,15 +136,15 @@ static int panfrost_devfreq_get_dev_status(struct device *dev,
 					   struct devfreq_dev_status *status)
 {
 	struct panfrost_device *pfdev = platform_get_drvdata(to_platform_device(dev));
+	unsigned long irqflags;
 	int i;
+
+	spin_lock_irqsave(&pfdev->devfreq.lock, irqflags);
 
 	for (i = 0; i < NUM_JOB_SLOTS; i++) {
 		panfrost_devfreq_update_utilization(pfdev, i);
 	}
 
-	/* J3: tracked rate (the 7570 DT clock is a gate: 0 Hz would read as "unknown" -> always max) */
-	status->current_frequency = panfrost_devfreq_is_7570(pfdev) ?
-		pfdev->devfreq.cur_freq : clk_get_rate(pfdev->clock);
 	status->total_time = ktime_to_ns(ktime_add(pfdev->devfreq.slot[0].busy_time,
 						   pfdev->devfreq.slot[0].idle_time));
 
@@ -150,6 +157,12 @@ static int panfrost_devfreq_get_dev_status(struct device *dev,
 	/* status->busy_time /= NUM_JOB_SLOTS; */
 
 	panfrost_devfreq_reset(pfdev);
+
+	spin_unlock_irqrestore(&pfdev->devfreq.lock, irqflags);
+
+	/* J3: tracked rate (the 7570 DT clock is a gate: 0 Hz would read as "unknown" -> always max) */
+	status->current_frequency = panfrost_devfreq_is_7570(pfdev) ?
+		pfdev->devfreq.cur_freq : clk_get_rate(pfdev->clock);
 
 	dev_dbg(pfdev->dev, "busy %lu total %lu %lu %% freq %lu MHz\n", status->busy_time,
 		status->total_time,
@@ -179,6 +192,8 @@ int panfrost_devfreq_init(struct panfrost_device *pfdev)
 {
 	int ret;
 	struct dev_pm_opp *opp;
+
+	spin_lock_init(&pfdev->devfreq.lock);
 
 	ret = dev_pm_opp_of_add_table(&pfdev->pdev->dev);
 	if (ret == -ENODEV) /* Optional, continue without devfreq */
@@ -244,14 +259,17 @@ void panfrost_devfreq_fini(struct panfrost_device *pfdev)
 
 void panfrost_devfreq_resume(struct panfrost_device *pfdev)
 {
+	unsigned long irqflags;
 	int i;
 
 	if (!pfdev->devfreq.devfreq)
 		return;
 
+	spin_lock_irqsave(&pfdev->devfreq.lock, irqflags);
 	panfrost_devfreq_reset(pfdev);
 	for (i = 0; i < NUM_JOB_SLOTS; i++)
 		pfdev->devfreq.slot[i].busy = false;
+	spin_unlock_irqrestore(&pfdev->devfreq.lock, irqflags);
 
 	/* J3: the G3D domain was off, re-apply the current rate */
 	if (panfrost_devfreq_is_7570(pfdev) && pfdev->devfreq.cur_freq)
@@ -293,14 +311,21 @@ static void panfrost_devfreq_update_utilization(struct panfrost_device *pfdev, i
 void panfrost_devfreq_record_transition(struct panfrost_device *pfdev, int slot)
 {
 	struct panfrost_devfreq_slot *devfreq_slot = &pfdev->devfreq.slot[slot];
+	unsigned long irqflags;
 
+	spin_lock_irqsave(&pfdev->devfreq.lock, irqflags);
 	panfrost_devfreq_update_utilization(pfdev, slot);
 	devfreq_slot->busy = !devfreq_slot->busy;
+	spin_unlock_irqrestore(&pfdev->devfreq.lock, irqflags);
 }
 
 /* J3: explicit state, so an unpaired call can not invert the accounting */
 void panfrost_devfreq_record_state(struct panfrost_device *pfdev, int slot, bool busy)
 {
+	unsigned long irqflags;
+
+	spin_lock_irqsave(&pfdev->devfreq.lock, irqflags);
 	panfrost_devfreq_update_utilization(pfdev, slot);
 	pfdev->devfreq.slot[slot].busy = busy;
+	spin_unlock_irqrestore(&pfdev->devfreq.lock, irqflags);
 }

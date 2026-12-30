@@ -458,6 +458,9 @@ static void asv_get_asvinfo(void)
 		asv_tbl_info.cp_cpu_freq = 0;
 
 	}
+	pr_info("j3-clock: chip table %u fused %u groups cpu %u%+d gpu %u%+d mem %u%+d\n", asv_tbl_info.asv_table_ver, asv_tbl_info.fused_grp,
+		asv_tbl_info.cpucl0_asv_group, asv_tbl_info.cpucl0_modified_group, asv_tbl_info.g3d_asv_group, asv_tbl_info.g3d_modified_group,
+		asv_tbl_info.mif_asv_group, asv_tbl_info.mif_modified_group);
 	asv_set_freq_limit();
 }
 

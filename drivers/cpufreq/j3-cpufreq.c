@@ -23,6 +23,7 @@
 #include <linux/slab.h>
 #include <linux/delay.h>
 #include <linux/mutex.h>
+#include <linux/workqueue.h>
 #include <linux/regulator/consumer.h>
 #include <linux/regulator/driver.h>
 #include "../regulator/internal.h"
@@ -41,6 +42,8 @@ static unsigned int j3_asv_uv[32];		/* pwrcal ASV voltage per pwrcal level */
 static int j3_asv_n;
 static struct regulator_dev *j3_rdev;
 static int j3_boot_uv, j3_cur_uv;
+static int j3_base_uv;			/* fixed voltage while dvs is off: boot, or the 1430 MHz one */
+static unsigned int j3_top_khz, j3_stock_khz;	/* highest clock allowed now; stock maximum (0: not on this chip) */
 static DEFINE_MUTEX(j3_dvs_lock);
 
 static unsigned int floor_uv = 775000;
@@ -80,6 +83,34 @@ static int j3_level_uv(int pwrcal_idx)
 	return uv;
 }
 
+/* finds BUCK1 and its boot voltage once; j3_dvs_lock held */
+static int j3_buck1_get(void)
+{
+	struct regulator *r;
+	int ret;
+
+	if (j3_rdev)
+		return 0;
+	r = regulator_get(NULL, "BUCK1");
+	if (IS_ERR_OR_NULL(r) || !r->rdev->desc->ops->set_voltage_sel ||
+	    !r->rdev->desc->ops->get_voltage_sel || !r->rdev->desc->uV_step) {
+		pr_err("j3-cpufreq: dvs: BUCK1 not usable\n");
+		return -ENODEV;
+	}
+	j3_rdev = r->rdev;
+	ret = j3_rdev->desc->ops->get_voltage_sel(j3_rdev);
+	j3_boot_uv = ret < 0 ? 0 : j3_rdev->desc->min_uV + ret * j3_rdev->desc->uV_step;
+	if (j3_boot_uv < 700000 || j3_boot_uv > 1100000) {
+		pr_err("j3-cpufreq: dvs: BUCK1 reads %d uV, refusing\n", j3_boot_uv);
+		j3_rdev = NULL;
+		return -EIO;
+	}
+	j3_cur_uv = j3_boot_uv;
+	pr_info("j3-cpufreq: dvs: BUCK1 at %d uV (sel reg 0x%x)\n", j3_boot_uv, j3_rdev->desc->vsel_reg);
+	j3_base_uv = j3_boot_uv;
+	return 0;
+}
+
 static bool dvs;
 static int j3_dvs_set(const char *val, const struct kernel_param *kp)
 {
@@ -89,31 +120,17 @@ static int j3_dvs_set(const char *val, const struct kernel_param *kp)
 	if (ret)
 		return ret;
 	mutex_lock(&j3_dvs_lock);
-	if (on && !j3_rdev) {
-		struct regulator *r = regulator_get(NULL, "BUCK1");
-
-		if (IS_ERR_OR_NULL(r) || !r->rdev->desc->ops->set_voltage_sel ||
-		    !r->rdev->desc->ops->get_voltage_sel || !r->rdev->desc->uV_step) {
-			pr_err("j3-cpufreq: dvs: BUCK1 not usable\n");
+	if (on) {
+		ret = j3_buck1_get();
+		if (ret) {
 			mutex_unlock(&j3_dvs_lock);
-			return -ENODEV;
+			return ret;
 		}
-		j3_rdev = r->rdev;
-		ret = j3_rdev->desc->ops->get_voltage_sel(j3_rdev);
-		j3_boot_uv = ret < 0 ? 0 : j3_rdev->desc->min_uV + ret * j3_rdev->desc->uV_step;
-		if (j3_boot_uv < 700000 || j3_boot_uv > 1100000) {
-			pr_err("j3-cpufreq: dvs: BUCK1 reads %d uV, refusing\n", j3_boot_uv);
-			j3_rdev = NULL;
-			mutex_unlock(&j3_dvs_lock);
-			return -EIO;
-		}
-		j3_cur_uv = j3_boot_uv;
-		pr_info("j3-cpufreq: dvs: BUCK1 at %d uV (sel reg 0x%x)\n", j3_boot_uv, j3_rdev->desc->vsel_reg);
 	}
 	if (j3_rdev) {
 		/* the current level's voltage, or the boot voltage when turning off */
 		unsigned int khz = (unsigned int)cal_dfs_get_rate(dvfs_cpucl0);
-		int i, uv = j3_boot_uv;
+		int i, uv = j3_base_uv;
 
 		for (i = 0; on && j3_freq_table[i].frequency != CPUFREQ_TABLE_END; i++)
 			if (j3_freq_table[i].frequency == khz)
@@ -135,13 +152,16 @@ static int j3_cpufreq_target_index(struct cpufreq_policy *policy, unsigned int i
 	unsigned int old = (unsigned int)cal_dfs_get_rate(dvfs_cpucl0);
 	int uv, ret;
 
-	if (khz > j3_boot_khz)	/* never above the voltage the bootloader set */
-		return -EINVAL;
 
 	mutex_lock(&j3_dvs_lock);
-	if (!dvs || !j3_rdev) {
+	if (khz > j3_top_khz) {		/* never above what the voltage is set for */
 		mutex_unlock(&j3_dvs_lock);
-		return cal_dfs_set_rate(dvfs_cpucl0, khz) < 0 ? -EIO : 0;
+		return -EINVAL;
+	}
+	if (!dvs || !j3_rdev) {
+		ret = cal_dfs_set_rate(dvfs_cpucl0, khz) < 0 ? -EIO : 0;
+		mutex_unlock(&j3_dvs_lock);
+		return ret;
 	}
 	uv = j3_level_uv(j3_freq_table[index].driver_data);
 	if (khz > old && j3_buck1_set(uv)) {	/* voltage up first */
@@ -160,6 +180,80 @@ static unsigned int j3_cpufreq_get(unsigned int cpu)
 	return (unsigned int)cal_dfs_get_rate(dvfs_cpucl0);
 }
 
+static int j3_cpufreq_verify(struct cpufreq_policy *policy)
+{
+	cpufreq_verify_within_limits(policy, 0, j3_top_khz);
+	return cpufreq_generic_frequency_table_verify(policy);
+}
+
+static bool stock_max;
+static int j3_stock_max_set(const char *val, const struct kernel_param *kp)
+{
+	unsigned int khz;
+	bool on;
+	int uv, ret = kstrtobool(val, &on);
+
+	if (ret)
+		return ret;
+	if (!j3_top_khz || !j3_stock_khz)
+		return -ENODEV;		/* too early, or this chip has no higher step */
+	uv = j3_asv_uv[J3_CL0_MAX_IDX];
+	if (on == stock_max)
+		return 0;
+	if (on) {
+		mutex_lock(&j3_dvs_lock);
+		ret = j3_buck1_get();
+		if (!ret && (uv < j3_boot_uv - 50000 || uv > (int)max_uv))
+			ret = -ERANGE;
+		if (!ret && uv > j3_boot_uv)
+			ret = j3_buck1_set(uv);
+		if (!ret) {
+			j3_base_uv = max(uv, j3_boot_uv);
+			j3_top_khz = j3_stock_khz;
+			stock_max = true;
+		}
+		mutex_unlock(&j3_dvs_lock);
+		if (!ret)
+			cpufreq_update_policy(0);
+	} else {
+		mutex_lock(&j3_dvs_lock);
+		j3_top_khz = j3_boot_khz;
+		mutex_unlock(&j3_dvs_lock);
+		cpufreq_update_policy(0);	/* brings the clock down */
+		mutex_lock(&j3_dvs_lock);
+		khz = (unsigned int)cal_dfs_get_rate(dvfs_cpucl0);
+		if (khz > j3_boot_khz)
+			ret = cal_dfs_set_rate(dvfs_cpucl0, j3_boot_khz) < 0 ? -EIO : 0;
+		if (!ret) {
+			j3_base_uv = j3_boot_uv;
+			if (!dvs)
+				ret = j3_buck1_set(j3_boot_uv);
+			stock_max = false;
+		} else {
+			j3_top_khz = j3_stock_khz;
+		}
+		mutex_unlock(&j3_dvs_lock);
+	}
+	pr_info("j3-cpufreq: stock_max %d: up to %u kHz, now %u kHz at %d uV (%d)\n", stock_max, j3_top_khz,
+		(unsigned int)cal_dfs_get_rate(dvfs_cpucl0), j3_cur_uv, ret);
+	return ret;
+}
+static const struct kernel_param_ops j3_stock_max_ops = { .set = j3_stock_max_set, .get = param_get_bool };
+module_param_cb(stock_max, &j3_stock_max_ops, &stock_max, 0644);
+MODULE_PARM_DESC(stock_max, "allow Samsung's highest CPU step (1430 MHz) at this chip's own table voltage");
+
+static bool auto_max = true;
+module_param(auto_max, bool, 0444);
+MODULE_PARM_DESC(auto_max, "switch stock_max on 60 s after the start");
+static void j3_auto_max(struct work_struct *w)
+{
+	int ret = j3_stock_max_set("1", NULL);
+
+	if (ret)
+		pr_warn("j3-cpufreq: staying at %u kHz (%d)\n", j3_boot_khz, ret);
+}
+static DECLARE_DELAYED_WORK(j3_auto_max_work, j3_auto_max);
+
 static int j3_cpufreq_init(struct cpufreq_policy *policy)
 {
 	policy->clk = NULL;
@@ -167,13 +261,54 @@ static int j3_cpufreq_init(struct cpufreq_policy *policy)
 	return cpufreq_generic_init(policy, j3_freq_table, 100000);	/* 100 us */
 }
 
+/* before sleep: down to the start clock, which is fine at the start voltage too */
+static int j3_cpufreq_suspend(struct cpufreq_policy *policy)
+{
+	int ret = 0;
+
+	mutex_lock(&j3_dvs_lock);
+	if ((unsigned int)cal_dfs_get_rate(dvfs_cpucl0) > j3_boot_khz)
+		ret = cal_dfs_set_rate(dvfs_cpucl0, j3_boot_khz) < 0 ? -EIO : 0;
+	mutex_unlock(&j3_dvs_lock);
+	return ret;
+}
+
+/* after sleep: does BUCK1 still have the voltage we set? If not, set it again; if that fails, stay at the start clock */
+static int j3_cpufreq_resume(struct cpufreq_policy *policy)
+{
+	const struct regulator_desc *d;
+	int sel, uv, ret = 0;
+
+	mutex_lock(&j3_dvs_lock);
+	if (j3_rdev) {
+		d = j3_rdev->desc;
+		sel = d->ops->get_voltage_sel(j3_rdev);
+		uv = sel < 0 ? -1 : (int)(d->min_uV + sel * d->uV_step);
+		if (uv != j3_cur_uv) {
+			int want = j3_cur_uv;
+
+			pr_warn("j3-cpufreq: BUCK1 at %d uV after sleep, expected %d\n", uv, want);
+			j3_cur_uv = uv < 0 ? 0 : uv;
+			ret = j3_buck1_set(want);
+			if (ret) {
+				pr_err("j3-cpufreq: BUCK1 not restored (%d), staying at %u kHz\n", ret, j3_boot_khz);
+				j3_top_khz = j3_boot_khz;
+			}
+		}
+	}
+	mutex_unlock(&j3_dvs_lock);
+	return 0;
+}
+
 static struct cpufreq_driver j3_cpufreq_driver = {
 	.name = "j3-cpufreq",
 	.flags = CPUFREQ_STICKY | CPUFREQ_NEED_INITIAL_FREQ_CHECK,
-	.verify = cpufreq_generic_frequency_table_verify,
+	.verify = j3_cpufreq_verify,
 	.target_index = j3_cpufreq_target_index,
 	.get = j3_cpufreq_get,
 	.init = j3_cpufreq_init,
+	.suspend = j3_cpufreq_suspend,
+	.resume = j3_cpufreq_resume,
 	.attr = cpufreq_generic_attr,
 };
 
@@ -197,7 +332,7 @@ static int __init j3_cpufreq_register(void)
 		return -ENOMEM;
 	/* pwrcal lists the fastest level first; cpufreq tables may be in any order */
 	for (i = J3_CL0_MAX_IDX; i <= J3_CL0_MIN_IDX; i++) {
-		if (rates[i] > j3_boot_khz)
+		if (rates[i] > j3_boot_khz && (i != J3_CL0_MAX_IDX || cal_dfs_get_max_freq(dvfs_cpucl0) < rates[i]))
 			continue;
 		j3_freq_table[k].driver_data = i;
 		j3_freq_table[k++].frequency = rates[i];
@@ -205,6 +340,7 @@ static int __init j3_cpufreq_register(void)
 	}
 	j3_freq_table[k].frequency = CPUFREQ_TABLE_END;
 	pr_info("j3-cpufreq: %d levels, boot %u kHz (voltage fixed at boot level)\n", k, j3_boot_khz);
+	pr_info("j3-clock: cpu %u mem %lu bus %lu kHz\n", j3_boot_khz, cal_dfs_get_rate(dvfs_mif), cal_dfs_get_rate(dvfs_int));
 
 	{	/* ASV voltages for the experimental dvs switch */
 		static struct dvfs_rate_volt rv[32];
@@ -223,7 +359,15 @@ static int __init j3_cpufreq_register(void)
 		kfree(j3_freq_table);
 		return -ENODEV;
 	}
-	return cpufreq_register_driver(&j3_cpufreq_driver);
+	if (rates[J3_CL0_MAX_IDX] > j3_boot_khz && j3_asv_n > J3_CL0_MAX_IDX &&
+	    cal_dfs_get_max_freq(dvfs_cpucl0) >= rates[J3_CL0_MAX_IDX])
+		j3_stock_khz = rates[J3_CL0_MAX_IDX];
+	j3_top_khz = j3_boot_khz;
+	pr_info("j3-cpufreq: stock maximum %u kHz needs %u uV, off (stock_max)\n", j3_stock_khz, j3_asv_uv[J3_CL0_MAX_IDX]);
+	n = cpufreq_register_driver(&j3_cpufreq_driver);
+	if (!n && auto_max && j3_stock_khz)
+		schedule_delayed_work(&j3_auto_max_work, 60 * HZ);
+	return n;
 }
 late_initcall(j3_cpufreq_register);
 

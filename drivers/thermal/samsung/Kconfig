@@ -27,3 +27,6 @@ config EXYNOS_ACPM_THERMAL
 	help
 	  This feature supports ACPM TMU plug-in for Exynos thermal driver.
 
+config J3_TMU
+	bool "Galaxy J3 2017 (Exynos 7570) temperature sensor and clock limits"
+	depends on PWRCAL && CPU_FREQ

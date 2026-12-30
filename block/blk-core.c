@@ -2167,9 +2167,25 @@ static inline bool should_fail_request(struct hd_struct *part,
 
 #endif /* CONFIG_FAIL_MAKE_REQUEST */
 
+/*
+ * J3 guard: EFS and CPEFS hold the phone's identity and radio calibration and can't be recreated.
+ * Nothing running on this kernel may write them, whatever user space mounts or sets.
+ */
+static bool j3_efs_part(struct hd_struct *part)
+{
+	const char *n = part->info ? (const char *)part->info->volname : NULL;
+
+	return n && (!strcmp(n, "EFS") || !strcmp(n, "CPEFS"));
+}
+
 static inline bool bio_check_ro(struct bio *bio, struct hd_struct *part)
 {
 	const int op = bio_op(bio);
+
+	if (op_is_write(op) && bio_sectors(bio) && j3_efs_part(part)) {
+		pr_warn_ratelimited("j3: write to %s refused\n", part->info->volname);
+		return true;
+	}
 
 	if (part->policy && op_is_write(op)) {
 		char b[BDEVNAME_SIZE];

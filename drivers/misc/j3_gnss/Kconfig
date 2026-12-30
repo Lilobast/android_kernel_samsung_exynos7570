@@ -1,0 +1,5 @@
+config J3_GNSS
+	bool "Samsung GNSS (Kepler) shared memory interface for Exynos 7570"
+	depends on J3_MODEM
+	help
+	  Stock 3.18 gnss_if driver of the Galaxy J3 2017. Off until 1 is written to /sys/module/j3_gnss/parameters/on.

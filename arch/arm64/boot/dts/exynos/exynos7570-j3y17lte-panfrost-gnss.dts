@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0
+/* J3 pf78: microSD + GNSS interface (inert until switched on) */
+#include "exynos7570-j3y17lte-panfrost-sd.dts"
+#include "exynos7570-j3y17lte-gnss.dtsi"

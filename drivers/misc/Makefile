@@ -65,3 +65,5 @@ obj-y				+= samsung/
 # TEEGRIS kernel driver
 ccflags-$(CONFIG_TZDEV) += -I$(srctree)/drivers/misc/tzdev/include
 obj-$(CONFIG_TZDEV)		+= tzdev/
+obj-$(CONFIG_J3_MODEM)		+= j3_modem/
+obj-$(CONFIG_J3_GNSS)		+= j3_gnss/

@@ -12,6 +12,7 @@
  *
  */
 
+#include <linux/vmalloc.h>
 #include <linux/irq.h>
 #include <linux/gpio.h>
 #include <linux/time.h>

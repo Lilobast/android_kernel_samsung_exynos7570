@@ -381,7 +381,6 @@ static int kepler_set_sensor_power(struct gnss_ctl *gc, unsigned long arg)
 	/* stock read the user pointer directly: a crash with SW_TTBR0_PAN */
 	if (copy_from_user(&reg_en, (const void __user *)arg, sizeof(reg_en)))
 		return -EFAULT;
-
 	if (IS_ERR_OR_NULL(gc->vdd_sensor_reg))
 		return -ENODEV;
 

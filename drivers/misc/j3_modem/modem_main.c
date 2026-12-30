@@ -14,6 +14,7 @@
  *
  */
 
+#include "j3_modem.h"
 #include <linux/proc_fs.h>
 #include <linux/init.h>
 #include <linux/module.h>
@@ -969,7 +970,7 @@ static struct platform_driver modem_driver = {
 	},
 };
 
-module_platform_driver(modem_driver);
+j3_modem_platform_driver(modem_driver);
 
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("Samsung Modem Interface Driver");

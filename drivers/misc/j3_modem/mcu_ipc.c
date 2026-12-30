@@ -10,6 +10,7 @@
  * option) any later version.
 */
 
+#include "j3_modem.h"
 #include <linux/interrupt.h>
 #include <linux/io.h>
 #include <linux/miscdevice.h>
@@ -247,6 +248,10 @@ static int mcu_ipc_probe(struct platform_device *pdev)
 		return -EINVAL;
 	}
 
+	/* J3: with the modem off only the GNSS mailbox is used, and only after mcu_ipc_start_gnss() */
+	if (id != MCU_GNSS && !j3_modem_enabled)
+		return -ENODEV;
+
 	mcu_dat[id].id = id;
 	mcu_dat[id].mcu_ipc_dev = &pdev->dev;
 
@@ -347,7 +352,22 @@ static struct platform_driver mcu_ipc_driver = {
 		.suppress_bind_attrs = true,
 	},
 };
-module_platform_driver(mcu_ipc_driver);
+j3_modem_platform_driver(mcu_ipc_driver);
+
+/* callers hold their own lock (j3_gnss.on) */
+int mcu_ipc_start_gnss(void)
+{
+	static bool registered;
+	int ret;
+
+	if (!j3_modem_enabled && !registered) {
+		ret = platform_driver_register(&mcu_ipc_driver);
+		if (ret)
+			return ret;
+		registered = true;
+	}
+	return IS_ERR_OR_NULL(mcu_dat[MCU_GNSS].ioaddr) ? -ENODEV : 0;
+}
 
 MODULE_DESCRIPTION("MCU IPC driver");
 MODULE_AUTHOR("<hy50.seo@samsung.com>");

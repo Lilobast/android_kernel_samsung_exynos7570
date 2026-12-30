@@ -266,6 +266,39 @@ static void j3_timeout_fn(struct timer_list *t)
 	schedule_work(&j3_timeout_work);
 }
 
+/* /sys/module/j3_bringup/parameters/timer: write N = recovery in N seconds from now, 0 = never; read = seconds left */
+static int j3_timer_set(const char *val, const struct kernel_param *kp)
+{
+	unsigned int n;
+	int ret = kstrtouint(val, 0, &n);
+
+	if (ret)
+		return ret;
+	if (!j3_timeout_timer.function || n > 86400)
+		return -EINVAL;
+	if (!n) {
+		del_timer_sync(&j3_timeout_timer);
+	} else {
+		j3_timeout = n;
+		mod_timer(&j3_timeout_timer, jiffies + n * HZ);
+	}
+	pr_info("j3-bringup: recovery timer %u s\n", n);
+	return 0;
+}
+
+static int j3_timer_get(char *buf, const struct kernel_param *kp)
+{
+	if (!timer_pending(&j3_timeout_timer))
+		return sprintf(buf, "0\n");
+	return sprintf(buf, "%lu\n", (j3_timeout_timer.expires - jiffies) / HZ);
+}
+
+static const struct kernel_param_ops j3_timer_ops = {
+	.set = j3_timer_set,
+	.get = j3_timer_get,
+};
+module_param_cb(timer, &j3_timer_ops, NULL, 0644);
+
 static void j3_power_off(void)
 {
 	pr_emerg("j3-bringup: power off (PS_HOLD low)\n");

@@ -41,6 +41,8 @@
 #endif
 
 #include "gnss_prj.h"
+#include "pmu-gnss.h"
+#include "mcu_ipc.h"
 
 extern struct shmem_conf shmem_conf;
 
@@ -509,8 +511,17 @@ static int gnss_on_set(const char *val, const struct kernel_param *kp)
 	mutex_lock(&gnss_on_lock);
 	if (!gnss_on && !system_state)
 		ret = -EAGAIN;			/* not from the kernel command line */
-	else if (!gnss_on)
-		ret = platform_driver_register(&gnss_driver);
+	else if (!gnss_on) {
+		/* the mailbox and the PMU first: without them the driver would run into NULL pointers */
+		ret = gnss_pmu_map();
+		if (!ret)
+			ret = mcu_ipc_start_gnss();
+		if (!ret && (!shmem_conf.shmem_base || shmem_conf.shmem_size < SZ_2M))
+			ret = -ENOMEM;
+		if (!ret)
+			ret = platform_driver_register(&gnss_driver);
+		pr_info("j3-gnss: switched on: %d\n", ret);
+	}
 	if (!ret)
 		gnss_on = true;
 	mutex_unlock(&gnss_on_lock);

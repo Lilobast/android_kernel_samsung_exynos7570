@@ -9,6 +9,36 @@
 #include <soc/samsung/exynos-pmu.h>
 #include "pmu-gnss.h"
 
+/*
+ * J3: exynos_pmu_read/write/update() of this tree belong to the Exynos 850 PMU driver. It never probes on the 7570 (NULL regmap) and its
+ * update writes to set/clear aliases (offset | 0xc000 / 0x8000) that the 7570 doesn't have. These do what the 3.18 kernel of the phone did.
+ */
+#ifndef USE_IOREMAP_NOPMU
+#include <linux/mfd/syscon.h>
+#include <linux/regmap.h>
+
+static struct regmap *gnss_pmureg;
+
+int gnss_pmu_map(void)
+{
+	struct regmap *r;
+
+	if (gnss_pmureg)
+		return 0;
+	r = syscon_regmap_lookup_by_compatible("samsung,exynos7570-pmu");
+	if (IS_ERR(r))
+		return PTR_ERR(r);
+	gnss_pmureg = r;
+	return 0;
+}
+
+#define exynos_pmu_read(off, val)		regmap_read(gnss_pmureg, off, val)
+#define exynos_pmu_write(off, val)		regmap_write(gnss_pmureg, off, val)
+#define exynos_pmu_update(off, mask, val)	regmap_update_bits(gnss_pmureg, off, mask, val)
+#else
+int gnss_pmu_map(void) { return 0; }
+#endif
+
 static void __set_shdmem_size(struct gnss_ctl *gc, u32 reg_offset, u32 memsz)
 {
 	u32 tmp;

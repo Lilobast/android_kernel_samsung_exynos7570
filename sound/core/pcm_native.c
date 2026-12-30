@@ -891,6 +891,9 @@ static int snd_pcm_sw_params(struct snd_pcm_substream *substream,
 		return -EINVAL;
 	if (params->avail_min == 0)
 		return -EINVAL;
+	/* j3: UINT_MAX from tinyalsa's 32-bit field means "fill everything played with silence" */
+	if (params->silence_size == UINT_MAX)
+		params->silence_size = runtime->boundary;
 	if (params->silence_size >= runtime->boundary) {
 		if (params->silence_threshold != 0)
 			return -EINVAL;

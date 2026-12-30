@@ -12,6 +12,7 @@
  *
  */
 
+#include "j3_modem.h"
 #include <linux/init.h>
 #include <linux/irq.h>
 #include <linux/interrupt.h>
@@ -410,6 +411,9 @@ static int ss310ap_on(struct modem_ctl *mc)
 
 	mc->phone_state = STATE_OFFLINE;
 
+	/* our kernel's sleep was only tested with the modem off: no suspend while it runs */
+	j3_modem_stay_awake(true);
+
 	if (init_mailbox_regs(mc))
 		mif_err("Failed to initialize mbox regs\n");
 #if !defined(CONFIG_SOC_EXYNOS7570)
@@ -444,6 +448,7 @@ static int ss310ap_off(struct modem_ctl *mc)
 	mif_info("+++\n");
 
 	exynos_set_cp_power_onoff(CP_POWER_OFF);
+	j3_modem_stay_awake(false);
 
 	mif_info("---\n");
 	return 0;

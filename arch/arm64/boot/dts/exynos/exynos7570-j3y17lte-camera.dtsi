@@ -55,6 +55,7 @@
 	hsi2c_2: hsi2c@138A0000 {
 		compatible = "samsung,exynos5-hsi2c";
 		samsung,check-transdone-int;
+		samsung,polling-mode;
 		reg = <0x0 0x138A0000 0x1000>;
 		interrupts = <0 449 4>;
 		#address-cells = <1>;

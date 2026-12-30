@@ -99,6 +99,7 @@ enum gnss_tcxo_mode {
 };
 
 struct gnss_ctl;
+extern int gnss_pmu_map(void);
 extern int gnss_pmu_init_conf(struct gnss_ctl *);
 extern int gnss_pmu_hold_reset(struct gnss_ctl *);
 extern int gnss_pmu_release_reset(struct gnss_ctl *);

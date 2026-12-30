@@ -898,6 +898,14 @@ static int exynos5_i2c_xfer_msg(struct exynos5_i2c *i2c,
 				dev_warn(i2c->dev, "rx timeout\n");
 				return ret;
 			}
+			/* J3 idle after read: the last byte is in, the stop condition may still be on the wire */
+			for (byte = 0; byte < 200; byte++) {
+				trans_status = readl(i2c->regs + HSI2C_TRANS_STATUS);
+				if ((trans_status & HSI2C_MAST_ST_MASK) == HSI2C_MASTER_ST_INIT)
+					break;
+				udelay(1);
+			}
+			writel(readl(i2c->regs + HSI2C_INT_STATUS), i2c->regs + HSI2C_INT_STATUS);
 		} else {
 			timeout = wait_for_completion_timeout
 				(&i2c->msg_complete, msecs_to_jiffies(timeout_max));

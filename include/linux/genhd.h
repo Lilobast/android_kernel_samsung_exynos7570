@@ -408,6 +408,17 @@ void part_dec_in_flight(struct request_queue *q, struct hd_struct *part,
 void part_inc_in_flight(struct request_queue *q, struct hd_struct *part,
 			int rw);
 
+/*
+ * J3 read-only guard: the partitions with the phone's identity and radio calibration can't be recreated, so nothing
+ * running on this kernel may write them, whatever user space sets.
+ */
+#define J3_PART_GUARD 1
+static inline bool j3_part_ro(const struct hd_struct *p)
+{
+	return p->policy || (p->info && (!strcmp((const char *)p->info->volname, "EFS") ||
+					 !strcmp((const char *)p->info->volname, "CPEFS")));
+}
+
 static inline struct partition_meta_info *alloc_part_info(struct gendisk *disk)
 {
 	if (disk)

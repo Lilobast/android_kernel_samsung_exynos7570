@@ -14,6 +14,10 @@
 #include <linux/scatterlist.h>
 #include <linux/highmem.h>
 
+#include <linux/moduleparam.h>
+#include <linux/oom.h>
+#include <linux/workqueue.h>
+
 #include <asm/cacheflush.h>
 
 #include "ion.h"
@@ -30,6 +34,115 @@ struct ion_cma_heap {
 
 #define to_cma_heap(x) container_of(x, struct ion_cma_heap, heap)
 
+/* J3: freed window pictures wait here for the next window. See oneui9/src/kernel-ionkeep.py */
+#undef MODULE_PARAM_PREFIX
+#define MODULE_PARAM_PREFIX "ion_cma_keep."
+#define J3_KEEP_N	8
+#define J3_KEEP_MAX	(SZ_4M >> PAGE_SHIFT)
+static struct j3_keep {
+	struct cma *cma;
+	struct page *pages;
+	unsigned long nr;
+	unsigned long stamp;
+} j3_keep[J3_KEEP_N];
+static unsigned long j3_keep_pages;
+static DEFINE_SPINLOCK(j3_keep_lock);
+static uint keep_mb = 16, keep_s = 60, n_reuse, n_new;
+module_param(keep_mb, uint, 0644);
+module_param(keep_s, uint, 0644);
+module_param(n_reuse, uint, 0444);
+module_param(n_new, uint, 0444);
+static void j3_keep_fn(struct work_struct *w);
+static DECLARE_DEFERRABLE_WORK(j3_keep_work, j3_keep_fn);
+
+/* takes the oldest block that fits the rule out of the list; age 0 = any */
+static bool j3_keep_pop(struct j3_keep *o, struct cma *cma, unsigned long nr,
+			unsigned long age)
+{
+	int i, best = -1;
+
+	spin_lock(&j3_keep_lock);
+	for (i = 0; i < J3_KEEP_N; i++) {
+		struct j3_keep *k = &j3_keep[i];
+
+		if (!k->pages || (cma && k->cma != cma) || (nr && k->nr != nr))
+			continue;
+		if (age && time_before(jiffies, k->stamp + age))
+			continue;
+		if (best < 0 || time_before(k->stamp, j3_keep[best].stamp))
+			best = i;
+	}
+	if (best >= 0) {
+		*o = j3_keep[best];
+		j3_keep[best].pages = NULL;
+		j3_keep_pages -= o->nr;
+	}
+	spin_unlock(&j3_keep_lock);
+	return best >= 0;
+}
+
+static unsigned long j3_keep_drop(struct cma *cma, unsigned long age)
+{
+	struct j3_keep o;
+	unsigned long n = 0;
+
+	while (j3_keep_pop(&o, cma, 0, age)) {
+		cma_release(o.cma, o.pages, o.nr);
+		n += o.nr;
+	}
+	return n;
+}
+
+static void j3_keep_fn(struct work_struct *w)
+{
+	j3_keep_drop(NULL, max(keep_s, 1U) * HZ);
+	if (READ_ONCE(j3_keep_pages))
+		schedule_delayed_work(&j3_keep_work, 10 * HZ);
+}
+
+/* true: the block is kept, the caller must not release it */
+static bool j3_keep_put(struct cma *cma, struct page *pages, unsigned long nr)
+{
+	unsigned long max = min(READ_ONCE(keep_mb), 32U) * (SZ_1M >> PAGE_SHIFT);
+	struct j3_keep o;
+	bool ok = false;
+	int i;
+
+	if (nr > J3_KEEP_MAX || nr > max)
+		return false;
+	while (READ_ONCE(j3_keep_pages) + nr > max && j3_keep_pop(&o, NULL, 0, 0))
+		cma_release(o.cma, o.pages, o.nr);
+	spin_lock(&j3_keep_lock);
+	for (i = 0; i < J3_KEEP_N && j3_keep_pages + nr <= max; i++) {
+		if (j3_keep[i].pages)
+			continue;
+		j3_keep[i].cma = cma;
+		j3_keep[i].pages = pages;
+		j3_keep[i].nr = nr;
+		j3_keep[i].stamp = jiffies;
+		j3_keep_pages += nr;
+		ok = true;
+		break;
+	}
+	spin_unlock(&j3_keep_lock);
+	if (ok)
+		schedule_delayed_work(&j3_keep_work, 10 * HZ);
+	return ok;
+}
+
+static int j3_keep_oom(struct notifier_block *n, unsigned long v, void *freed)
+{
+	*(unsigned long *)freed += j3_keep_drop(NULL, 0);
+	return NOTIFY_OK;
+}
+static struct notifier_block j3_keep_oom_nb = { .notifier_call = j3_keep_oom };
+
+static int __init j3_keep_init(void)
+{
+	return register_oom_notifier(&j3_keep_oom_nb);
+}
+late_initcall(j3_keep_init);
+
 /* ION CMA heap operations functions */
 static int ion_cma_allocate(struct ion_heap *heap, struct ion_buffer *buffer,
 			    unsigned long len,
@@ -44,9 +157,20 @@ static int ion_cma_allocate(struct ion_heap *heap, struct ion_buffer *buffer,
 	bool cacheflush = !(flags & ION_FLAG_CACHED) ||
 			  ((flags & ION_FLAG_SYNC_FORCE) != 0);
 	bool protected = cma_heap->secure && (flags & ION_FLAG_PROTECTED);
+	struct j3_keep kept;
 	int ret = -ENOMEM;
 
-	pages = cma_alloc(cma_heap->cma, nr_pages, align, false);
+	/* protected memory always comes fresh; the alignment is the heap's own, so every kept block has it */
+	if (!protected && j3_keep_pop(&kept, cma_heap->cma, nr_pages, 0)) {
+		pages = kept.pages;
+		flags &= ~ION_FLAG_NOZEROED;	/* another program's picture: always clear */
+		n_reuse++;
+	} else {
+		pages = cma_alloc(cma_heap->cma, nr_pages, align, false);
+		if (!pages && j3_keep_drop(cma_heap->cma, 0))
+			pages = cma_alloc(cma_heap->cma, nr_pages, align, false);
+		n_new++;
+	}
 	if (!pages) {
 		perrfn("failed to allocate from %s(id %d), size %lu",
 		       cma_heap->heap.name, cma_heap->heap.id, len);
@@ -133,7 +257,9 @@ static void ion_cma_free(struct ion_buffer *buffer)
 	if (protected)
 		unprot_err = ion_buffer_unprotect(buffer->priv_virt);
 	/* release memory */
-	if (!unprot_err)
+	if (!unprot_err &&
+	    (protected || !j3_keep_put(cma_heap->cma, sg_page(buffer->sg_table->sgl),
+				       nr_pages)))
 		cma_release(cma_heap->cma, sg_page(buffer->sg_table->sgl),
 			    nr_pages);
 	/* release sg table */

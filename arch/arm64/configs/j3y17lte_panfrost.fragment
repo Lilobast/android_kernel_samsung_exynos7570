@@ -147,6 +147,3 @@ CONFIG_J3_GNSS=y
 
 # SoC temperature: sensor + CPU/GPU clock limits
 CONFIG_J3_TMU=y
-
-# cameras and the video chip (dtb: exynos7570-j3y17lte-panfrost-cam)
-CONFIG_VIDEO_J3_FIMC_IS2=y

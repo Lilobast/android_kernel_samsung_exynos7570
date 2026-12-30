@@ -756,7 +756,11 @@ static long misc_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 			if (copy_from_user(buff, user_buff, CP_CRASH_INFO_SIZE))
 				return -EFAULT;
 		}
-		panic(iod->msd->cp_crash_info);
+		/* J3: stock panics here into Samsung's upload mode. Keep the phone running, switch the modem off. */
+		mif_err("%s: modem gave up: %s\n", iod->name, iod->msd->cp_crash_info);
+		mc->phone_state = STATE_OFFLINE;
+		if (mc->ops.modem_off)
+			mc->ops.modem_off(mc);
 		return 0;
 	}
 

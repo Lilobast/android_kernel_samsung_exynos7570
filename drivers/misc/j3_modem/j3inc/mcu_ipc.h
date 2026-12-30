@@ -52,4 +52,7 @@ void mbox_update_value(enum mcu_ipc_region id, u32 mbx_num,
 u32 mbox_extract_value(enum mcu_ipc_region id, u32 mbx_num, u32 mask, u32 pos);
 void mbox_sw_reset(enum mcu_ipc_region id);
 
+/* J3: registers the mailbox of the GNSS core, also when the modem is off */
+int mcu_ipc_start_gnss(void);
+
 #endif

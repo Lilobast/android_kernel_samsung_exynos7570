@@ -10,6 +10,7 @@
  * option) any later version.
 */
 
+#include "j3_modem.h"
 #include <linux/io.h>
 #include <linux/platform_device.h>
 #include <linux/module.h>
@@ -236,7 +237,7 @@ static struct platform_driver shmem_driver = {
 		.suppress_bind_attrs = true,
 	},
 };
-module_platform_driver(shmem_driver);
+j3_modem_platform_driver(shmem_driver);
 
 MODULE_DESCRIPTION("");
 MODULE_AUTHOR("");

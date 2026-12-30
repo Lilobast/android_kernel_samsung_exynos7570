@@ -143,6 +143,10 @@ static int __init softdog_init(void)
 {
 	int ret;
 
+	/* the SoC's own watchdog is the only one: Samsung's init arms a second one and does not feed it */
+	pr_info("J3: not registered\n");
+	return 0;
+
 	watchdog_init_timeout(&softdog_dev, soft_margin, NULL);
 	watchdog_set_nowayout(&softdog_dev, nowayout);
 	watchdog_stop_on_reboot(&softdog_dev);

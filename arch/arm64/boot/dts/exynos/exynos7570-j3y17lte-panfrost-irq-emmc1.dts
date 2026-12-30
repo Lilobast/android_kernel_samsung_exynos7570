@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * J3 pf73: pf72 + the real eMMC rate clock (mif_mmc0 = sclk_mmc0) instead of the fixed 349.375 MHz stand-in.
+ * Same 8-bit SDR high speed as before (41.4 instead of 43.7 MHz): only proves the clock for HS200.
+ */
+#include "exynos7570-j3y17lte-panfrost-irq.dts"
+
+&dwmmc_0 {
+	/* 4.19 driver: rate on "ciu", gate on "ciu_gate" (3.18 had them the other way round) */
+	clocks = <&clock 513>, <&clock 30>, <&clock 515>;
+	clock-names = "biu", "ciu", "ciu_gate";
+	samsung,no-sample-path-sel;
+};

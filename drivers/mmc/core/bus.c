@@ -148,7 +148,9 @@ static void mmc_bus_shutdown(struct device *dev)
 		drv->shutdown(card);
 
 	if (host->bus_ops->shutdown) {
+		pr_emerg("mmc: bus shutdown\n");
 		ret = host->bus_ops->shutdown(host);
+		pr_emerg("mmc: bus shutdown done %d\n", ret);
 		if (ret)
 			pr_warn("%s: error %d during shutdown\n",
 				mmc_hostname(host), ret);

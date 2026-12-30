@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Galaxy J3 2017 microSD slot (stock 3.18 dwmmc2, hybrid tray), UHS modes, timings and drive strengths as in stock.
+ */
+/ {
+	aliases {
+		mshc2 = &dwmmc_2;
+	};
+
+	/* not named "vmmc" as in stock: the mmc core would hand a rail of that name to the eMMC host */
+	sd_vcc: fixedregulator-sd {
+		compatible = "regulator-fixed";
+		regulator-name = "vdd_tflash";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		gpio = <&gpa0 3 0>;
+		enable-active-high;
+		pinctrl-names = "default";
+		pinctrl-0 = <&j3_tflash_en>;
+	};
+
+	dwmmc_2: dwmmc2@13560000 {
+		compatible = "samsung,exynos-dw-mshc";
+		reg = <0x0 0x13560000 0x2000>;
+		interrupts = <0 247 4>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		clocks = <&clock 514>, <&clock 31>, <&clock 516>;
+		clock-names = "biu", "ciu", "ciu_gate";
+		vmmc-supply = <&sd_vcc>;
+		vqmmc-supply = <&ldo4_reg>;
+		bus-width = <4>;
+		no-sdio;
+		no-mmc;
+		disable-wp;
+		cap-sd-highspeed;
+		/* UHS (sd-uhs-sdr50, sd-uhs-sdr104, 200 MHz in stock) boots but was never tested with a UHS card */
+		max-frequency = <50000000>;
+		supports-highspeed;
+		supports-4bit;
+		supports-cmd23;
+		supports-erase;
+		card-detect-gpio;
+		card-detect = <&gpa0 1 0xf>;
+		sec-sd-slot-type = <2>;		/* hybrid SIM/SD tray */
+		card-detect-delay = <200>;
+		data-timeout = <200>;
+		hto-timeout = <80>;
+		fifo-depth = <0x40>;
+		desc-size = <4>;
+		samsung,no-sample-path-sel;
+		samsung,dw-mshc-ciu-div = <3>;
+		samsung,dw-mshc-sdr-timing = <3 0 2 0>;
+		samsung,dw-mshc-ddr-timing = <3 0 2 1>;
+		samsung,dw-mshc-sdr50-timing = <3 0 4 2>;
+		samsung,dw-mshc-sdr104-timing = <3 0 3 0>;
+		num-ref-clks = <9>;
+		ciu_clkin = <25 43 43 25 43 87 175 43 43>;
+		clk-drive-number = <4>;
+		pinctrl-names = "default", "fast-slew-rate-1x", "fast-slew-rate-2x", "fast-slew-rate-3x",
+				"fast-slew-rate-4x";
+		pinctrl-0 = <&sd2_clk &sd2_cmd &sd2_bus1 &sd2_bus4 &dwmmc2_cd_ext_irq>;
+		pinctrl-1 = <&sd2_clk_fast_slew_rate_1x>;
+		pinctrl-2 = <&sd2_clk_fast_slew_rate_2x>;
+		pinctrl-3 = <&sd2_clk_fast_slew_rate_3x>;
+		pinctrl-4 = <&sd2_clk_fast_slew_rate_4x>;
+		status = "okay";
+	};
+};

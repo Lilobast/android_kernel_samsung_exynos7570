@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0
+/* J3 pf76: pf75 (modem, watchdog) + microSD slot */
+#include "exynos7570-j3y17lte-panfrost-cp.dts"
+#include "exynos7570-j3y17lte-sd.dtsi"

@@ -411,6 +411,28 @@ static void dw_mci_card_int_hwacg_ctrl(struct dw_mci *host, u32 flag)
 	mci_writel(host, FORCE_CLK_STOP, reg);
 }
 
+/* J3: eMMC HS400. Off: HS200 as before */
+static bool j3_hs400 = true;
+module_param(j3_hs400, bool, 0444);
+static bool j3_hs400_tried;
+
+static void j3_hs400_check(struct dw_mci *host, u32 timing)
+{
+	struct mmc_host *mmc = host->slot ? host->slot->mmc : NULL;
+	u32 hs400 = MMC_CAP2_HS400 | MMC_CAP2_HS400_ES;
+
+	if (!mmc || mmc->card || !(mmc->caps2 & hs400) || !of_machine_is_compatible("samsung,exynos7570"))
+		return;
+	if (!j3_hs400) {
+		mmc->caps2 &= ~hs400;
+	} else if (timing == MMC_TIMING_MMC_HS400 || timing == MMC_TIMING_MMC_HS400_ES) {
+		j3_hs400_tried = true;
+	} else if (j3_hs400_tried && timing == MMC_TIMING_LEGACY) {	/* card start begins again: the one with HS400 failed */
+		dev_err(host->dev, "HS400 failed at the first start, falling back to HS200\n");
+		mmc->caps2 &= ~hs400;
+	}
+}
+
 static void dw_mci_exynos_config_hs400(struct dw_mci *host, u32 timing)
 {
 	struct dw_mci_exynos_priv_data *priv = host->priv;
@@ -434,10 +456,16 @@ static void dw_mci_exynos_config_hs400(struct dw_mci *host, u32 timing)
 			else
 				strobe = DWMCI_FIFO_CLK_DELAY_CTRL(0x2) |
 				    DWMCI_RD_DQS_DELAY_CTRL(90);
-			dqs |= (DWMCI_TXDT_CRC_TIMER_SET(0x32,
-							 0x38) | DWMCI_RDDQS_EN |
-				DWMCI_AXI_NON_BLOCKING_WRITE);
-			strobe |= DWMCI_WD_DQS_DELAY_CTRL(0x40);
+			if (of_machine_is_compatible("samsung,exynos7570")) {	/* J3: values of the device tree, like 3.18 */
+				dqs |= (DWMCI_TXDT_CRC_TIMER_SET(priv->hs400_tx_t_fastlimit,
+								 priv->hs400_tx_t_initval) | DWMCI_RDDQS_EN |
+					DWMCI_AXI_NON_BLOCKING_WRITE);
+			} else {
+				dqs |= (DWMCI_TXDT_CRC_TIMER_SET(0x32,
+								 0x38) | DWMCI_RDDQS_EN |
+					DWMCI_AXI_NON_BLOCKING_WRITE);
+				strobe |= DWMCI_WD_DQS_DELAY_CTRL(0x40);
+			}
 		} else {
 			if (priv->delay_line)
 				strobe = DWMCI_FIFO_CLK_DELAY_CTRL(0x2) |
@@ -491,6 +519,11 @@ static void dw_mci_exynos_adjust_clock(struct dw_mci *host, unsigned int wanted)
 	if (ret)
 		dev_warn(host->dev, "failed to set clk-rate %u error: %d\n", wanted * div, ret);
 	actual = clk_get_rate(host->ciu_clk);
+	if (!actual) {
+		/* J3: 0 would turn the card clock divider off; assume what was asked for */
+		dev_err(host->dev, "ciu clock reads 0 Hz (asked %u)\n", wanted * div);
+		actual = (unsigned long)wanted * div;
+	}
 	host->bus_hz = actual / div;
 	priv->cur_speed = wanted;
 	host->current_speed = 0;
@@ -509,6 +542,7 @@ static void dw_mci_exynos_set_ios(struct dw_mci *host, struct mmc_ios *ios)
 	u32 timing = ios->timing, clksel;
 	u32 cclkin;
 
+	j3_hs400_check(host, timing);
 	cclkin = clk_tbl[timing];
 	host->pdata->io_mode = timing;
 	if (host->bus_hz != cclkin)
@@ -675,6 +709,8 @@ static int dw_mci_exynos_parse_dt(struct dw_mci *host)
 			priv->clk_drive_base = pinctrl_lookup_state(priv->pinctrl, "default");
 		else
 			priv->clk_drive_base = pinctrl_lookup_state(priv->pinctrl, "init");
+		if (IS_ERR(priv->clk_drive_base))
+			priv->clk_drive_base = pinctrl_lookup_state(priv->pinctrl, "default");
 		priv->clk_drive_str[0] = pinctrl_lookup_state(priv->pinctrl, "fast-slew-rate-1x");
 		priv->clk_drive_str[1] = pinctrl_lookup_state(priv->pinctrl, "fast-slew-rate-2x");
 		priv->clk_drive_str[2] = pinctrl_lookup_state(priv->pinctrl, "fast-slew-rate-3x");
@@ -719,6 +755,8 @@ static int dw_mci_exynos_parse_dt(struct dw_mci *host)
 		priv->ctrl_flag |= DW_MMC_EXYNOS_BYPASS_FOR_ALL_PASS;
 	if (of_find_property(np, "use-enable-shift", NULL))
 		priv->ctrl_flag |= DW_MMC_EXYNOS_ENABLE_SHIFT;
+	if (of_find_property(np, "samsung,no-sample-path-sel", NULL))
+		priv->ctrl_flag |= DW_MMC_EXYNOS_NO_SAMPLE_PATH_SEL;
 	if (of_find_property(np, "support-cmd-logging", NULL))
 		priv->ctrl_flag |= DW_MMC_EXYNOS_ENABLE_CMD_LOGGING;
 
@@ -905,7 +943,9 @@ static u8 dw_mci_tuning_sampling(struct dw_mci *host)
 	clksel = (clksel & 0xfffffff8) | sample;
 	mci_writel(host, CLKSEL, clksel);
 
-	if (phase6_en & (0x1 << sample) || phase7_en & (0x1 << sample))
+	if (priv->ctrl_flag & DW_MMC_EXYNOS_NO_SAMPLE_PATH_SEL)
+		;	/* J3: the 3.18 driver has no such bit for this controller */
+	else if (phase6_en & (0x1 << sample) || phase7_en & (0x1 << sample))
 		sample_path_sel_en(host, AXI_BURST_LEN);
 	else
 		sample_path_sel_dis(host, AXI_BURST_LEN);
@@ -925,7 +965,9 @@ static void dw_mci_exynos_set_sample(struct dw_mci *host, u32 sample, bool tunin
 	clksel = mci_readl(host, CLKSEL);
 	clksel = (clksel & ~0x7) | SDMMC_CLKSEL_CCLK_SAMPLE(sample);
 	mci_writel(host, CLKSEL, clksel);
-	if (sample == 6 || sample == 7)
+	if (priv->ctrl_flag & DW_MMC_EXYNOS_NO_SAMPLE_PATH_SEL)
+		;
+	else if (sample == 6 || sample == 7)
 		sample_path_sel_en(host, AXI_BURST_LEN);
 	else
 		sample_path_sel_dis(host, AXI_BURST_LEN);
@@ -1267,6 +1309,11 @@ static int dw_mci_exynos_execute_tuning(struct dw_mci_slot *slot, u32 opcode,
 	} else {
 		/* Failed. Just restore and return error */
 		dev_err(host->dev, "tuning err\n");
+		if (!mmc->card && (mmc->caps2 & MMC_CAP2_HS200)) {
+			/* J3: first init: mmc_rescan() starts over at 300 kHz, now without HS200 (the rootfs is on this card) */
+			dev_err(host->dev, "HS200 can not be tuned, falling back to high speed\n");
+			mmc->caps2 &= ~(MMC_CAP2_HS200 | MMC_CAP2_HS400 | MMC_CAP2_HS400_ES);
+		}
 		mci_writel(host, CDTHRCTL, 0 << 16 | 0);
 		dw_mci_exynos_set_sample(host, orig_sample, false);
 		ret = -EIO;

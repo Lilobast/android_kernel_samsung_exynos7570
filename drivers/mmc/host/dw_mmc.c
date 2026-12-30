@@ -4805,6 +4805,10 @@ int dw_mci_probe(struct dw_mci *host, struct platform_device *pdev)
 			goto err_clk_biu;
 		}
 
+		/* J3: hold the rate clock itself too: with only "ciu_gate" referenced it reads 0 Hz while gated */
+		if (clk_prepare_enable(host->ciu_clk))
+			dev_warn(host->dev, "failed to hold the ciu clock\n");
+
 		if (host->pdata->bus_hz) {
 			ret = clk_set_rate(host->ciu_clk, host->pdata->bus_hz);
 			if (ret)

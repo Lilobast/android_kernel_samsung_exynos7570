@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * J3 pf72: pf71 + input by interrupt. Touch ATTN (gpc3-2) as an edge interrupt with the slow poll as a safety net
+ * (rmi_driver.c), volume/home as gpio-keys on their wakeup EINTs (the touchkeys on gpa0-2 already work that way).
+ */
+#include "exynos7570-j3y17lte-panfrost.dts"
+
+/ {
+	gpio-keys {
+		compatible = "gpio-keys";
+		/delete-property/ poll-interval;
+	};
+
+	i2c@13840000 {
+		touchscreen@4b {
+			interrupt-parent = <&gpc3>;
+			interrupts = <2 IRQ_TYPE_EDGE_FALLING>;
+		};
+	};
+};

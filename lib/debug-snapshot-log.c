@@ -1444,6 +1444,12 @@ void secdbg_hardlockup_get_info(unsigned int cpu,  void *info)
 	unsigned long long cpuidle_delay_time, irq_delay_time, task_delay_time;
 	unsigned long long curr, thresh;
 
+	/* J3 pf85: the snapshot log is not mapped here */
+	if (!dss_log) {
+		hl_info->hl_type = HL_UNKNOWN_STUCK;
+		return;
+	}
+
 	thresh = get_hardlockup_thresh();
 	curr = local_clock();
 
@@ -1509,6 +1515,11 @@ void secdbg_softlockup_get_info(unsigned int cpu, void *info)
 	unsigned long task_idx;
 	unsigned long long task_delay_time;
 	unsigned long long curr, thresh;
+
+	if (!dss_log) {
+		sl_info->sl_type = SL_UNKNOWN_STUCK;
+		return;
+	}
 
 	thresh = get_dss_softlockup_thresh();
 	curr = local_clock();

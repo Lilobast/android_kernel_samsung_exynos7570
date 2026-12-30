@@ -958,6 +958,12 @@ static void watchdog_check_hardlockup_other_cpu(void)
 	}
 
 	if (is_hardlockup_other_cpu(next_cpu)) {
+		/* J3 pf85: name the task even if the report below fails */
+		struct task_struct *stuck = READ_ONCE(cpu_rq(next_cpu)->curr);
+
+		pr_emerg("CPU%u stuck, running %s/%d, last switch %llu ns ago\n",
+			 next_cpu, stuck->comm, stuck->pid,
+			 local_clock() - cpu_rq(next_cpu)->clock);
 #ifdef CONFIG_SEC_DEBUG_LOCKUP_INFO
 		check_hardlockup_type(next_cpu);
 #endif

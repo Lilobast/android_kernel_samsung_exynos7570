@@ -15,6 +15,7 @@ CONFIG_IOMMU_IO_PGTABLE_LPAE=y
 # CONFIG_EXYNOS_SOC_NAME is not set
 CONFIG_DEVFREQ_GOV_SIMPLE_ONDEMAND=y
 CONFIG_LOG_BUF_SHIFT=20
+# CONFIG_DEBUG_ATOMIC_SLEEP is not set
 CONFIG_I2C_GPIO=y
 CONFIG_KEYBOARD_J3_TC305K=y
 
@@ -133,3 +134,19 @@ CONFIG_VIDEO_SAMSUNG_S5P_MFC=y
 # CONFIG_n is not set
 # CONFIG_MEDIA_SUBDRV_AUTOSELECT is not set
 # CONFIG_MEDIA_TUNER is not set
+
+# SS305 modem interface (stock modem_v1), CP off until cbd boots it
+CONFIG_J3_MODEM=y
+
+# would force a watchdog reset in device_shutdown, before exynos-reboot can pass the reason to S-Boot
+# CONFIG_S3C2410_SHUTDOWN_REBOOT is not set
+
+
+# GNSS interface, inert until /sys/module/j3_gnss/parameters/on
+CONFIG_J3_GNSS=y
+
+# SoC temperature: sensor + CPU/GPU clock limits
+CONFIG_J3_TMU=y
+
+# cameras and the video chip (dtb: exynos7570-j3y17lte-panfrost-cam)
+CONFIG_VIDEO_J3_FIMC_IS2=y

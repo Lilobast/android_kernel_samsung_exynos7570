@@ -111,6 +111,7 @@ static void __init secdbg_comm_init_buf(void)
 	if (!auto_comment_info) {
 		/* no sec_debug_next map from the bootloader (e.g. j3y17lte): no auto comment */
 		pr_err("%s: no auto comment buffer, skipped\n", __func__);
+		auto_comment_buf = NULL; /* /proc/auto_comment would read a wild address (One UI does after a crash) */
 		return;
 	}
 

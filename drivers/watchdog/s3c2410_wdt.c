@@ -393,6 +393,8 @@ static inline unsigned int s3c2410wdt_max_timeout(struct clk *clock)
 {
 	unsigned long freq = clk_get_rate(clock);
 
+	if (!freq)
+		freq = 66000000;
 	return S3C2410_WTCNT_MAXCNT / (freq / (S3C2410_WTCON_PRESCALE_MAX + 1)
 				       / S3C2410_WTCON_MAXDIV);
 }
@@ -764,6 +766,7 @@ static int s3c2410wdt_set_heartbeat(struct watchdog_device *wdd,
 
 
 	wdd->timeout = (count * divisor) / freq;
+	pr_warn("s3c2410-wdt: J3 clock %lu, count %u x %u, %u s\n", wdt->freq, count, divisor, wdd->timeout);
 	s3c2410wdt_multistage_set_heartbeat(wdt, MULTISTAGE_WDT_RATIO);
 
 	return 0;
@@ -1589,6 +1592,8 @@ static int s3c2410wdt_probe(struct platform_device *pdev)
 		goto err;
 	}
 	wdt->freq = clk_get_rate(wdt->rate_clock);
+	if (!wdt->freq)
+		wdt->freq = 66000000; /* J3: no rate from the clock tree; the real one is this or lower, so never too early */
 
 	wdt->gate_clock = devm_clk_get(dev, "gate_watchdog");
 	if (IS_ERR(wdt->gate_clock)) {

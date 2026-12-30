@@ -239,14 +239,6 @@ static void s2mpu06_enable_charger_switch(struct s2mpu06_charger_data *charger,
 
 		s2mpu06_update_reg(charger->client, S2MPU06_CHG_REG_CTRL12,
 					0x00, 0x03);
-	} else if (charger->cable_type != SEC_BATTERY_CABLE_NONE) {
-		/* J3 bring-up: frozen fuel gauge -> sec_battery "full" -> charger off -> battery drains on the cable */
-		pr_err("[DEBUG] %s: turn off charger ignored (cable %d attached, J3 bring-up)\n",
-		       __func__, charger->cable_type);
-		if (s2mpu06_update_reg(charger->client,
-					S2MPU06_CHG_REG_CTRL3, CHG_MODE_EN << CHG_MODE_SHIFT,
-										CHG_MODE_MASK))
-			pr_err("%s: error updating charger ctrl3\n", __func__);
 	} else {
 		charger->full_charged = false;
 		charger->ovp = false;
@@ -1119,7 +1111,7 @@ static int s2mpu06_charger_parse_dt(struct device *dev,
 #endif
 
 		pdata->battery_type = of_get_named_gpio(np, "battery,battery_type", 0);
-		if (gpio_get_value(pdata->battery_type)) {
+		if (gpio_is_valid(pdata->battery_type) && gpio_get_value(pdata->battery_type)) {
 			/* SC_CTRL8 , SET_VF_VBAT , Battery regulation voltage setting */
 			ret = of_property_read_u32(np, "battery,chg_float_voltage2",
 						   &pdata->chg_float_voltage);

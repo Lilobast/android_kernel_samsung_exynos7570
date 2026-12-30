@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-2.0
+/* J3 pf75: pf74 + modem interface + hardware watchdog (not started at boot) */
+#include "exynos7570-j3y17lte-panfrost-irq-emmc2.dts"
+#include "exynos7570-j3y17lte-modem.dtsi"
+
+/ {
+	watchdog@10170000 {
+		compatible = "samsung,exynos7-wdt";
+		reg = <0x0 0x10170000 0x100>;
+		interrupts = <0 100 4>;
+		clocks = <&clock 371>, <&clock 371>;
+		clock-names = "rate_watchdog", "gate_watchdog";
+		index = <0>;
+		timeout-sec = <30>;
+		samsung,syscon-phandle = <&pmu_system_controller>;
+	};
+};

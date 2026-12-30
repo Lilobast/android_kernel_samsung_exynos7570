@@ -1,0 +1,5 @@
+config J3_MODEM
+	bool "Samsung SS305 modem interface (SIPC 5, shared memory) for Exynos 7570"
+	depends on ARM64 && NET
+	help
+	  Stock 3.18 modem_v1/mcu_ipc driver of the Galaxy J3 2017. The modem stays off until cbd boots it.

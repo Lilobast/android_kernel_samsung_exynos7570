@@ -75,7 +75,7 @@ static int s5p_mfc_alloc_codec_buffers_v6(struct s5p_mfc_ctx *ctx)
 			  ctx->luma_size, ctx->chroma_size, ctx->mv_size);
 		mfc_debug(2, "Totals bufs: %d\n", ctx->total_dpb_count);
 	} else if (ctx->type == MFCINST_ENCODER) {
-		if (IS_MFCV10(dev)) {
+		if (IS_MFCV10(dev) && !dev->hrvc) {
 			ctx->tmv_buffer_size = 0;
 		} else if (IS_MFCV8_PLUS(dev))
 			ctx->tmv_buffer_size = S5P_FIMV_NUM_TMV_BUFFERS_V6 *
@@ -314,6 +314,11 @@ static int s5p_mfc_alloc_codec_buffers_v6(struct s5p_mfc_ctx *ctx)
 		break;
 	}
 
+	ctx->enc_reserved = dev->hrvc && ctx->type == MFCINST_ENCODER;
+	if (ctx->enc_reserved)
+		ctx->bank1.size = SZ_2M + ctx->tmv_buffer_size + max(ctx->pb_count, 4) *
+			(ctx->luma_dpb_size + ctx->chroma_dpb_size + ctx->me_buffer_size);
+
 	/* Allocate only if memory from bank 1 is necessary */
 	if (ctx->bank1.size > 0) {
 		ret = s5p_mfc_alloc_generic_buf(dev, BANK_L_CTX, &ctx->bank1);
@@ -506,6 +511,10 @@ static int s5p_mfc_set_dec_stream_buffer_v6(struct s5p_mfc_ctx *ctx,
 	writel(buf_addr, mfc_regs->d_cpb_buffer_addr);
 	writel(buf_size->cpb, mfc_regs->d_cpb_buffer_size);
 	writel(start_num_byte, mfc_regs->d_cpb_buffer_offset);
+	/* both callers pass the first source buffer, or 0 for "no more data" */
+	if (dev->hrvc)
+		s5p_mfc_hrvc_set_stream(dev, buf_addr ? &list_first_entry(&ctx->src_queue,
+				struct s5p_mfc_buf, list)->b->vb2_buf : NULL, false);
 
 	mfc_debug_leave();
 	return 0;
@@ -537,10 +546,11 @@ static int s5p_mfc_set_dec_frame_buffer_v6(struct s5p_mfc_ctx *ctx)
 	writel(ctx->scratch_buf_size, mfc_regs->d_scratch_buffer_size);
 
 	if (IS_MFCV8_PLUS(dev)) {
-		writel(ctx->img_width,
-			mfc_regs->d_first_plane_dpb_stride_size);
-		writel(ctx->img_width,
-			mfc_regs->d_second_plane_dpb_stride_size);
+		/* as stock: a multiple of 16, which is also what G_FMT reports */
+		unsigned int stride = dev->hrvc ? ctx->buf_width : ctx->img_width;
+
+		writel(stride, mfc_regs->d_first_plane_dpb_stride_size);
+		writel(stride, mfc_regs->d_second_plane_dpb_stride_size);
 	}
 
 	buf_addr1 += ctx->scratch_buf_size;
@@ -671,6 +681,20 @@ static int s5p_mfc_set_enc_ref_buffer_v6(struct s5p_mfc_ctx *ctx)
 
 	mfc_debug(2, "Buf1: %p (%d)\n", (void *)buf_addr1, buf_size1);
 
+	if (dev->hrvc) {
+		size_t need;
+
+		ctx->scratch_buf_size = ALIGN(ctx->scratch_buf_size, 256);
+		need = ctx->scratch_buf_size + ctx->tmv_buffer_size + ctx->pb_count *
+			(ctx->luma_dpb_size + ctx->chroma_dpb_size + ctx->me_buffer_size);
+		pr_info("s5p-mfc hrvc: encoder %dx%d, %d references, scratch %zu, needs %zu of %zu\n", ctx->img_width,
+			ctx->img_height, ctx->pb_count, ctx->scratch_buf_size, need, ctx->bank1.size);
+		if (!ctx->bank1.virt || !ctx->enc_reserved || ctx->pb_count < 1 || ctx->pb_count > 16 || need > ctx->bank1.size) {
+			mfc_err("hrvc: encoder buffer too small, not started\n");
+			return -ENOMEM;
+		}
+	}
+
 	if (IS_MFCV10(dev)) {
 		/* start address of per buffer is aligned */
 		for (i = 0; i < ctx->pb_count; i++) {
@@ -757,6 +781,19 @@ static int s5p_mfc_set_enc_params(struct s5p_mfc_ctx *ctx)
 	unsigned int reg = 0;
 
 	mfc_debug_enter();
+
+	if (dev->hrvc) {
+		writel(0, mfc_regs->e_enc_options);
+		writel(0, mfc_regs->e_fixed_picture_qp);
+		writel(0x4000, mfc_regs->e_rc_config);
+		writel(0, mfc_regs->e_vbv_buffer_size);
+		writel(0, mfc_regs->e_vbv_init_delay);
+		writel(0x1e0001, mfc_regs->e_rc_frame_rate);
+		writel(8, mfc_regs->e_num_t_layer);
+		writel(0x3000, mfc_regs->e_h264_options);
+		writel(0x80, mfc_regs->e_mv_hor_range);
+		writel(0x80, mfc_regs->e_mv_ver_range);
+	}
 
 	/* width */
 	writel(ctx->img_width, mfc_regs->e_frame_width); /* 16 align */
@@ -889,6 +926,10 @@ static int s5p_mfc_set_enc_params(struct s5p_mfc_ctx *ctx)
 	reg &= ~(0x1 << 10);
 	writel(reg, mfc_regs->e_rc_config);
 
+	if (dev->hrvc) {	/* stock */
+		p->mv_h_range = 0x80;
+		p->mv_v_range = 0x80;
+	}
 	/* setting for MV range [16, 256] */
 	reg = (p->mv_h_range & S5P_FIMV_E_MV_RANGE_V6_MASK);
 	writel(reg, mfc_regs->e_mv_hor_range);
@@ -899,6 +940,7 @@ static int s5p_mfc_set_enc_params(struct s5p_mfc_ctx *ctx)
 	writel(0x0, mfc_regs->e_frame_insertion);
 	writel(0x0, mfc_regs->e_roi_buffer_addr);
 	writel(0x0, mfc_regs->e_param_change);
+	ctx->enc_new_bitrate = false;
 	writel(0x0, mfc_regs->e_rc_roi_ctrl);
 	writel(0x0, mfc_regs->e_picture_tag);
 
@@ -1620,6 +1662,9 @@ static int s5p_mfc_init_decode_v6(struct s5p_mfc_ctx *ctx)
 		writel(ctx->display_delay, mfc_regs->d_display_delay);
 	}
 
+	if (dev->hrvc)
+		reg |= s5p_mfc_hrvc_dec_options();
+
 	if (IS_MFCV7_PLUS(dev) || IS_MFCV6_V2(dev)) {
 		writel(reg, mfc_regs->d_dec_options);
 		reg = 0;
@@ -1725,8 +1770,10 @@ static int s5p_mfc_init_encode_v6(struct s5p_mfc_ctx *ctx)
 
 	/* Set stride lengths for v7 & above */
 	if (IS_MFCV7_PLUS(dev)) {
-		writel(ctx->img_width, mfc_regs->e_source_first_plane_stride);
-		writel(ctx->img_width, mfc_regs->e_source_second_plane_stride);
+		unsigned int stride = dev->hrvc ? ctx->buf_width : ctx->img_width;
+
+		writel(stride, mfc_regs->e_source_first_plane_stride);
+		writel(stride, mfc_regs->e_source_second_plane_stride);
 	}
 
 	writel(ctx->inst_no, mfc_regs->instance_id);
@@ -1769,6 +1816,14 @@ static int s5p_mfc_encode_one_frame_v6(struct s5p_mfc_ctx *ctx)
 
 	s5p_mfc_set_slice_mode(ctx);
 
+	if (dev->hrvc) {
+		writel(ctx->force_frame_type & 3, mfc_regs->e_frame_insertion);
+		writel(ctx->enc_new_bitrate ? 1 << 2 : 0, mfc_regs->e_param_change);
+		if (ctx->enc_new_bitrate)
+			writel(ctx->enc_params.rc_bitrate, mfc_regs->e_rc_bit_rate);
+		ctx->force_frame_type = 0;
+		ctx->enc_new_bitrate = false;
+	}
 	if (ctx->state != MFCINST_FINISHING)
 		cmd = S5P_FIMV_CH_FRAME_START_V6;
 	else
@@ -1880,6 +1935,8 @@ static inline int s5p_mfc_run_enc_frame(struct s5p_mfc_ctx *ctx)
 	dst_size = vb2_plane_size(&dst_mb->b->vb2_buf, 0);
 
 	s5p_mfc_set_enc_stream_buffer_v6(ctx, dst_addr, dst_size);
+	if (dev->hrvc)
+		s5p_mfc_hrvc_set_stream(dev, &dst_mb->b->vb2_buf, true);
 
 	dev->curr_ctx = ctx->num;
 	s5p_mfc_encode_one_frame_v6(ctx);
@@ -1914,6 +1971,8 @@ static inline void s5p_mfc_run_init_enc(struct s5p_mfc_ctx *ctx)
 	dst_addr = vb2_dma_contig_plane_dma_addr(&dst_mb->b->vb2_buf, 0);
 	dst_size = vb2_plane_size(&dst_mb->b->vb2_buf, 0);
 	s5p_mfc_set_enc_stream_buffer_v6(ctx, dst_addr, dst_size);
+	if (dev->hrvc)
+		s5p_mfc_hrvc_set_stream(dev, &dst_mb->b->vb2_buf, true);
 	dev->curr_ctx = ctx->num;
 	s5p_mfc_init_encode_v6(ctx);
 }
@@ -2233,7 +2292,7 @@ const struct s5p_mfc_regs *s5p_mfc_init_regs_v6_plus(struct s5p_mfc_dev *dev)
 {
 	memset(&mfc_regs, 0, sizeof(mfc_regs));
 
-#define S5P_MFC_REG_ADDR(dev, reg) ((dev)->regs_base + (reg))
+#define S5P_MFC_REG_ADDR(dev, reg) mfc_reg(dev, reg)
 #define R(m, r) mfc_regs.m = S5P_MFC_REG_ADDR(dev, r)
 	/* codec common registers */
 	R(risc_on, S5P_FIMV_RISC_ON_V6);

@@ -101,6 +101,8 @@ int s5p_mfc_power_on(void)
 
 	/* prepare for software clock gating */
 	clk_disable(pm->clock_gate);
+	if (p_dev->hrvc)
+		s5p_mfc_hrvc_powered(p_dev, true);
 
 	return 0;
 err:
@@ -113,6 +115,10 @@ err:
 int s5p_mfc_power_off(void)
 {
 	int i;
+
+	/* a firmware call or bus transfer that never ended: without power it would hang the SoC */
+	if (p_dev->hrvc && s5p_mfc_hrvc_quiesce(p_dev))
+		return 0;
 
 	/* finish software clock gating */
 	clk_enable(pm->clock_gate);

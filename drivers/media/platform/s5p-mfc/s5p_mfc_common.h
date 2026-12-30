@@ -24,6 +24,8 @@
 #include <media/videobuf2-v4l2.h>
 #include "regs-mfc.h"
 #include "regs-mfc-v10.h"
+#include <linux/irqreturn.h>
+#include "s5p_mfc_hrvc.h"
 
 #define S5P_MFC_NAME		"s5p-mfc"
 
@@ -102,9 +104,11 @@
 
 #define MFC_MAX_CLOCKS		4
 
-#define mfc_read(dev, offset)		readl(dev->regs_base + (offset))
-#define mfc_write(dev, data, offset)	writel((data), dev->regs_base + \
-								(offset))
+/* hrvc: the host interface is RAM, and the RISC's own registers do not exist */
+#define mfc_reg(dev, offset)		((dev)->hrvc ? s5p_mfc_hrvc_reg(dev, offset) : \
+						(dev)->regs_base + (offset))
+#define mfc_read(dev, offset)		readl(mfc_reg(dev, offset))
+#define mfc_write(dev, data, offset)	writel((data), mfc_reg(dev, offset))
 
 /**
  * enum s5p_mfc_fmt_type - type of the pixelformat
@@ -306,6 +310,7 @@ struct s5p_mfc_dev {
 	struct platform_device	*plat_dev;
 	struct device		*mem_dev[BANK_CTX_NUM];
 	void __iomem		*regs_base;
+	bool			hrvc;	/* Exynos 7570: s5p_mfc_hrvc.c, set per first open */
 	int			irq;
 	struct v4l2_ctrl_handler dec_ctrl_handler;
 	struct v4l2_ctrl_handler enc_ctrl_handler;
@@ -715,6 +720,8 @@ struct s5p_mfc_ctx {
 	struct v4l2_ctrl_handler ctrl_handler;
 	unsigned int frame_tag;
 	size_t scratch_buf_size;
+	bool enc_new_bitrate;	/* J3: tell the firmware with the next picture */
+	bool enc_reserved;	/* J3: bank1 has a fixed size with room for the scratch buffer */
 };
 
 /*

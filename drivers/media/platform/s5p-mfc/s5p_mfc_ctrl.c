@@ -55,6 +55,8 @@ int s5p_mfc_load_firmware(struct s5p_mfc_dev *dev)
 	 * into kernel. */
 	mfc_debug_enter();
 
+	if (dev->hrvc)
+		return 0;	/* s5p_mfc_hrvc_prepare() has it */
 	if (dev->fw_get_done)
 		return 0;
 
@@ -212,6 +214,8 @@ int s5p_mfc_init_hw(struct s5p_mfc_dev *dev)
 	int ret;
 
 	mfc_debug_enter();
+	if (dev->hrvc)
+		return s5p_mfc_hrvc_init_hw(dev);
 	if (!dev->fw_buf.virt) {
 		mfc_err("Firmware memory is not allocated.\n");
 		return -EINVAL;
@@ -292,6 +296,10 @@ int s5p_mfc_init_hw(struct s5p_mfc_dev *dev)
 /* Deinitialize hardware */
 void s5p_mfc_deinit_hw(struct s5p_mfc_dev *dev)
 {
+	if (dev->hrvc) {
+		s5p_mfc_hrvc_deinit_hw(dev);
+		return;
+	}
 	s5p_mfc_clock_on();
 
 	s5p_mfc_reset(dev);
@@ -305,6 +313,8 @@ int s5p_mfc_sleep(struct s5p_mfc_dev *dev)
 	int ret;
 
 	mfc_debug_enter();
+	if (dev->hrvc)
+		return s5p_mfc_hrvc_sleep(dev);
 	s5p_mfc_clock_on();
 	s5p_mfc_clean_dev_int_flags(dev);
 	ret = s5p_mfc_hw_call(dev->mfc_cmds, sleep_cmd, dev);
@@ -386,6 +396,8 @@ int s5p_mfc_wakeup(struct s5p_mfc_dev *dev)
 	int ret;
 
 	mfc_debug_enter();
+	if (dev->hrvc)
+		return s5p_mfc_hrvc_wakeup(dev);
 	/* 0. MFC reset */
 	mfc_debug(2, "MFC reset..\n");
 	s5p_mfc_clock_on();

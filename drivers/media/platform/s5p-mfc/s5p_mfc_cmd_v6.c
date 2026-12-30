@@ -28,7 +28,10 @@ static int s5p_mfc_cmd_host2risc_v6(struct s5p_mfc_dev *dev, int cmd,
 
 	/* Issue the command */
 	mfc_write(dev, cmd, S5P_FIMV_HOST2RISC_CMD_V6);
-	mfc_write(dev, 0x1, S5P_FIMV_HOST2RISC_INT_V6);
+	if (dev->hrvc)
+		s5p_mfc_hrvc_run_cmd(dev);
+	else
+		mfc_write(dev, 0x1, S5P_FIMV_HOST2RISC_INT_V6);
 
 	return 0;
 }
@@ -130,6 +133,8 @@ static int s5p_mfc_open_inst_cmd_v6(struct s5p_mfc_ctx *ctx)
 	}
 	mfc_write(dev, codec_type, S5P_FIMV_CODEC_TYPE_V6);
 	mfc_write(dev, ctx->ctx.dma, S5P_FIMV_CONTEXT_MEM_ADDR_V6);
+	if (dev->hrvc)
+		s5p_mfc_hrvc_set_ctx_addr(dev, ctx->ctx.virt);
 	mfc_write(dev, ctx->ctx.size, S5P_FIMV_CONTEXT_MEM_SIZE_V6);
 	mfc_write(dev, 0, S5P_FIMV_D_CRC_CTRL_V6); /* no crc */
 

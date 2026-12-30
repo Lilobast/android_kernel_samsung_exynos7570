@@ -1220,6 +1220,22 @@ static void platform_mif_reg_restore(struct platform_mif *platform)
 	__platform_mif_irq_bit_mask_write(platform, platform->mif_preserve.irq_bit_mask);
 }
 
+static bool j3_wlbt_wake;
+module_param(j3_wlbt_wake, bool, 0644);
+static bool j3_wlbt_wake_on;
+
+static void j3_wlbt_set_wake(struct platform_mif *platform, bool on)
+{
+	int r = 0, r2 = 0;
+
+	if (on == j3_wlbt_wake_on)
+		return;
+	r = irq_set_irq_wake(platform->wlbt_irq[PLATFORM_MIF_MBOX].irq_num, on);
+	r2 = irq_set_irq_wake(platform->wlbt_irq[PLATFORM_MIF_WDOG].irq_num, on);
+	j3_wlbt_wake_on = on;
+	dev_info(platform->dev, "j3: chip %s the phone (%d %d)\n", on ? "wakes" : "no longer wakes", r, r2);
+}
+
 int platform_mif_suspend(struct scsc_mif_abs *interface)
 {
 	int r = 0;
@@ -1232,6 +1248,8 @@ int platform_mif_suspend(struct scsc_mif_abs *interface)
 	 * This must be done last as the suspend_handler may use the MIF
 	 */
 	platform_mif_reg_save(platform);
+	if (!r)
+		j3_wlbt_set_wake(platform, j3_wlbt_wake);
 
 	return r;
 }
@@ -1245,6 +1263,7 @@ void platform_mif_resume(struct scsc_mif_abs *interface)
 	 * This must be done first as the resume_handler may use the MIF.
 	 */
 	platform_mif_reg_restore(platform);
+	j3_wlbt_set_wake(platform, false);
 
 	/* Clear WIFI_ACTIVE flag in WAKEUP_STAT */
 	ret = regmap_update_bits(platform->pmureg, WIFI_CTRL_NS, WIFI_ACTIVE_CLR, 1);

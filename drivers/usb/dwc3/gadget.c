@@ -2205,6 +2205,9 @@ good:
 	return ret;
 }
 
+/* J3: result of the last start, read by j3-bringup.c */
+int j3_dwc3_start_err;
+
 static int dwc3_gadget_vbus_session(struct usb_gadget *g, int is_active)
 {
 	struct dwc3 *dwc = gadget_to_dwc(g);
@@ -2284,6 +2287,7 @@ static int dwc3_gadget_vbus_session(struct usb_gadget *g, int is_active)
 
 	if (ret)
 		dev_err(dwc->dev, "dwc3 gadget run/stop error:%d\n", ret);
+	j3_dwc3_start_err = is_active ? ret : 0;
 
 	if (dwc->rst_err_noti) {
 		dwc->event_state = RELEASE;

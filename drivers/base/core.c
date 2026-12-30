@@ -3620,6 +3620,8 @@ void device_shutdown(void)
 		dev = list_entry(devices_kset->list.prev, struct device,
 				kobj.entry);
 		secdbg_base_set_shutdown_device(__func__, dev_name(dev));
+		if (initcall_debug)
+			pr_emerg("j3sd %s\n", dev_name(dev));
 		/*
 		 * hold reference count of device's parent to
 		 * prevent it from being freed because parent's

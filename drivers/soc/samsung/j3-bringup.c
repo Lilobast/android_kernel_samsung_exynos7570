@@ -303,8 +303,11 @@ static int __init j3_bringup_init(void)
 		writeq_relaxed(0, log_buf + LOG_SIZE - 8);
 		console_unlock();
 		register_console(&j3_log_console);
-		if (early_con)
+		if (early_con) {
 			unregister_console(early_con);
+			early_iounmap(early_log, EARLY_LOG_SIZE);
+			early_iounmap(early_hdr, ESS_HDR_SIZE);
+		}
 	}
 	j3_usbpll_enable();
 	pr_info("j3-bringup: last_kmsg ring %s (earlycon %s), PMU %s, resets go to recovery\n",
@@ -366,11 +369,48 @@ static void j3_vbus_set(bool on)
 	of_node_put(np);
 }
 
+/* The controller sometimes fails to start on attach ("failed to enable ep0out", run/stop -110, seen 2026-12-26): USB then stayed dead until the next replug */
+extern int j3_dwc3_start_err;
+static int j3_usb_test_err;	/* test: number of starts to treat as failed */
+module_param_named(usb_test_err, j3_usb_test_err, int, 0644);
+static int j3_usb_retries;	/* retries done since the start of the kernel */
+module_param_named(usb_retries, j3_usb_retries, int, 0444);
+static int j3_usb_try;
+static void j3_usb_check_fn(struct work_struct *w);
+static DECLARE_DELAYED_WORK(j3_usb_check, j3_usb_check_fn);
+
+static void j3_usb_check_fn(struct work_struct *w)
+{
+	int err = j3_dwc3_start_err;
+
+	if (j3_usb_test_err > 0) {
+		j3_usb_test_err--;
+		err = -1;
+	}
+	if (!err || !j3_vbus_follow || j3_cable != 1)
+		return;
+	if (++j3_usb_try > 5) {
+		pr_err("j3-bringup: USB start failed %d, giving up\n", err);
+		return;
+	}
+	j3_usb_retries++;
+	pr_warn("j3-bringup: USB start failed %d, retry %d\n", err, j3_usb_try);
+	j3_vbus_set(false);
+	msleep(700);
+	if (j3_cable == 1)
+		j3_vbus_set(true);
+	schedule_delayed_work(&j3_usb_check, 2 * HZ);
+}
+
 static void j3_vbus_work_fn(struct work_struct *w)
 {
 	if (!j3_vbus_follow || j3_cable < 0)
 		return;
 	j3_vbus_set(j3_cable == 1);
+	if (j3_cable == 1) {
+		j3_usb_try = 0;
+		mod_delayed_work(system_wq, &j3_usb_check, 2 * HZ);
+	}
 }
 static DECLARE_DELAYED_WORK(j3_vbus_work, j3_vbus_work_fn);
 

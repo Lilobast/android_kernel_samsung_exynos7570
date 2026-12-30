@@ -82,6 +82,27 @@ module_param_named(prev_step, j3_prev_step, uint, 0444);
 module_param_named(prev_stat, j3_prev_stat, uint, 0444);
 module_param_named(prev_count, j3_prev_count, uint, 0444);
 
+/* see oneui9/src/kernel-pm-keep.py */
+static unsigned int j3_keep = 2;	/* bit 2 proven on the phone 2026-12-26: without it the Wi-Fi/Bluetooth chip is dead after one sleep */
+module_param_named(keep, j3_keep, uint, 0644);
+static void __iomem *j3_mif;			/* CMU_MIF 0x10460000 */
+static const u16 j3_qch[] = { 0x201C, 0x202C, 0x2028 };	/* ASYNCM_LH WFBT, GNSS, CP */
+static u32 j3_qch_was[ARRAY_SIZE(j3_qch)];
+#define PMU_MIF_CONFIG		0x240	/* CENTRAL_SEQ_MIF_CONFIGURATION, bit 16 = 0: memory interface goes down */
+#define PMU_WIFI_CTRL_NS	0x140
+#define PMU_WIFI_CTRL_S		0x144
+
+static void j3_qch_put(const char *when)
+{
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(j3_qch); i++) {
+		pr_info("j3-pm: bridge 0x%x: 0x%08x, before sleep 0x%08x (%s)\n", j3_qch[i], readl(j3_mif + j3_qch[i]), j3_qch_was[i], when);
+		if (j3_keep & 3)
+			writel(j3_qch_was[i], j3_mif + j3_qch[i]);
+	}
+}
+
 static inline void j3_step(u32 step)
 {
 	if (j3_crumb) {
@@ -104,7 +125,16 @@ static int j3_pm_syscore_suspend(void)
 	}
 	j3_step(0x11);
 	if (j3_stage & 2) {
-		int ret = cal_pm_enter(J3_SYSMODE);
+		int i, ret;
+
+		for (i = 0; i < ARRAY_SIZE(j3_qch); i++)
+			j3_qch_was[i] = readl(j3_mif + j3_qch[i]);
+		pr_info("j3-pm: keep %u, MIF config 0x%x, option 0x%x, wifi 0x%x 0x%x\n", j3_keep, j3_pmu_rd(PMU_MIF_CONFIG), j3_pmu_rd(0x248), j3_pmu_rd(PMU_WIFI_CTRL_NS), j3_pmu_rd(PMU_WIFI_CTRL_S));
+		ret = cal_pm_enter(J3_SYSMODE);
+		if (j3_keep & 2)
+			j3_qch_put("entry");
+		if (j3_keep & 4)
+			j3_pmu_wr(PMU_MIF_CONFIG, j3_pmu_rd(PMU_MIF_CONFIG) | BIT(16));
 
 		pr_emerg("j3-pm: cal_pm_enter(%s) = %d\n", j3_mode ? "SYS_SICD" : "SYS_SLEEP", ret);
 	}
@@ -129,6 +159,8 @@ static void j3_pm_syscore_resume(void)
 			cal_pm_earlywakeup(J3_SYSMODE);
 		else
 			cal_pm_exit(J3_SYSMODE);
+		j3_qch_put("resume");
+		pr_info("j3-pm: after: MIF config 0x%x, wifi 0x%x 0x%x\n", j3_pmu_rd(PMU_MIF_CONFIG), j3_pmu_rd(PMU_WIFI_CTRL_NS), j3_pmu_rd(PMU_WIFI_CTRL_S));
 	}
 	j3_step(0x24);
 	pr_info("j3-pm: %s, WAKEUP_STAT 0x%08x WAKEUP_STAT2 0x%08x\n",
@@ -241,7 +273,8 @@ static int j3_pm_set_deep(const char *val, const struct kernel_param *kp)
 		if (!psci_ops.cpu_suspend)
 			return -ENODEV;
 		j3_pmu = ioremap(J3_PMU_ALIVE_PA, SZ_64K);
-		if (!j3_pmu)
+		j3_mif = ioremap(0x10460000, SZ_16K);
+		if (!j3_pmu || !j3_mif)
 			return -ENOMEM;
 		register_syscore_ops(&j3_pm_syscore_ops);
 		suspend_set_ops(&j3_pm_ops);

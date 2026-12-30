@@ -149,11 +149,21 @@ acc_unlock:
 	return ret;
 }
 
+#ifdef CONFIG_VIDEO_J3_FIMC_IS2
+/* J3 guard: exynos_pd.keep_isp=1 (default): the camera domain is never switched off, also not for system suspend */
+bool j3is_keep_pd = true;
+module_param_named(keep_isp, j3is_keep_pd, bool, 0600);
+#endif
+
 static int exynos_pd_power_off(struct generic_pm_domain *genpd)
 {
 	struct exynos_pm_domain *pd = container_of(genpd, struct exynos_pm_domain, genpd);
 	int ret = 0;
 
+#ifdef CONFIG_VIDEO_J3_FIMC_IS2
+	if (j3is_keep_pd && !strncmp(pd->name, "pd-isp", 6))
+		return -EBUSY;
+#endif
 	mutex_lock(&pd->access_lock);
 
 	DEBUG_PRINT_INFO("%s(%s)+\n", __func__, pd->name);

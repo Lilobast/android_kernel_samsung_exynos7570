@@ -114,10 +114,10 @@ SCHED_FEAT(SUGOV_RT_MAX_FREQ, false)
 /*
  * Exynos Mobile Scheduler
  */
-SCHED_FEAT(EMS, true)
+SCHED_FEAT(EMS, false)
 
 #ifdef CONFIG_SCHED_USE_FLUID_RT
-SCHED_FEAT(EXYNOS_FRT, true)
+SCHED_FEAT(EXYNOS_FRT, false)
 #else
 SCHED_FEAT(EXYNOS_FRT, false)
 #endif

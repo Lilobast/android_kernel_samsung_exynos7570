@@ -47,7 +47,7 @@ static struct j3_keep {
 } j3_keep[J3_KEEP_N];
 static unsigned long j3_keep_pages;
 static DEFINE_SPINLOCK(j3_keep_lock);
-static uint keep_mb = 16, keep_s = 60, n_reuse, n_new;
+static uint keep_mb = 0, keep_s = 60, n_reuse, n_new;
 module_param(keep_mb, uint, 0644);
 module_param(keep_s, uint, 0644);
 module_param(n_reuse, uint, 0444);

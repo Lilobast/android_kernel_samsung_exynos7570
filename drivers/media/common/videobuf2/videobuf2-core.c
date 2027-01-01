@@ -925,6 +925,8 @@ static void vb2_process_buffer_done(struct vb2_buffer *vb, enum vb2_buffer_state
 	struct vb2_queue *q = vb->vb2_queue;
 	unsigned long flags;
 	unsigned int plane;
+	struct vb2_buffer *b;
+	bool dup;
 
 
 #ifdef CONFIG_VIDEO_ADV_DEBUG
@@ -946,6 +948,20 @@ static void vb2_process_buffer_done(struct vb2_buffer *vb, enum vb2_buffer_state
 	}
 
 	spin_lock_irqsave(&q->done_lock, flags);
+	/* stream off and the driver's thread can both get here for one buffer */
+	dup = vb->state != VB2_BUF_STATE_ACTIVE &&
+	      vb->state != VB2_BUF_STATE_ERROR;
+	if (!dup && vb->state == VB2_BUF_STATE_ERROR)
+		list_for_each_entry(b, &q->done_list, done_entry)
+			if (b == vb) {
+				dup = true;
+				break;
+			}
+	if (dup) {
+		spin_unlock_irqrestore(&q->done_lock, flags);
+		pr_warn_ratelimited("vb2: buffer %d was already done\n", vb->index);
+		return;
+	}
 	if (vb->state == VB2_BUF_STATE_ACTIVE)
 		atomic_dec(&q->owned_by_drv_count);
 
